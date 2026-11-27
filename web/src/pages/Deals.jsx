@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { get, post, CATS, pushSupport, pushEnabled, enablePush, money, autoLocate, locParams, locLabel, flag, countryName } from '../api.js';
-import { DealCard, Skeleton, Empty, useAsync, useRouter, useToast, Sheet } from '../components.jsx';
+import { DealCard, Skeleton, Empty, useAsync, useRouter, useToast, Sheet, LoadBar } from '../components.jsx';
 import { TopBar, useApp } from '../App.jsx';
 
 const SORTS = [['foryou', 'For you'], ['score', 'Biggest drops'], ['price', 'Cheapest'], ['soon', 'Soonest'], ['new', 'Newest']];
@@ -11,13 +11,13 @@ export default function Deals({ mode }) {
   const [posting, setPosting] = useState(false);
   const free = mode === 'free';
   const p = me.prefs;
-  const storeKey = free ? 'esplora_loc_free' : 'esplora_loc';
-  const [loc, setLocState] = useState(() => { try { return JSON.parse(localStorage.getItem(storeKey)) || { type: free ? 'near' : 'anywhere' }; } catch { return { type: free ? 'near' : 'anywhere' }; } });
+  const storeKey = free ? 'esplora_loc_free2' : 'esplora_loc';
+  const [loc, setLocState] = useState(() => { try { return JSON.parse(localStorage.getItem(storeKey)) || { type: 'anywhere' }; } catch { return { type: 'anywhere' }; } });
   const setLoc = (f) => { setLocState(f); try { localStorage.setItem(storeKey, JSON.stringify(f)); } catch {} };
   const [picking, setPicking] = useState(false);
   const lp = locParams(loc);
 
-  const { data, loading, reload } = useAsync(async () => {
+  const { data, loading, stale, reload, refresh } = useAsync(async () => {
     if (free) {
       const [a, b, t] = await Promise.all([get(`/deals?category=free&sort=soon&limit=60${lp}`), get(`/deals?free=1&sort=soon&limit=60${lp}`), get('/tickets?free=1')]);
       const seen = new Set(); const deals = [...a, ...b].filter((d) => !seen.has(d.id) && seen.add(d.id));
@@ -28,9 +28,12 @@ export default function Deals({ mode }) {
       return { deals: cat === 'all' ? d : d.filter((x) => x.category === cat || (cat === 'free' && x.is_free)) };
     }
     return { deals: await get(`/deals?category=${cat}&sort=${sort === 'foryou' ? 'score' : sort}${q ? `&q=${encodeURIComponent(q)}` : ''}${lp}`) };
-  }, [free, cat, sort, q, live, lp]);
+  }, [free, cat, sort, q, lp]);
+  // live updates (new alerts etc.) refresh quietly in the background instead of flashing the list
+  const firstLive = useRef(true);
+  useEffect(() => { if (firstLive.current) { firstLive.current = false; return; } refresh(); }, [live]); // eslint-disable-line
 
-  useEffect(() => { const t = setInterval(reload, 120000); return () => clearInterval(t); }, [reload]);
+  useEffect(() => { const t = setInterval(refresh, 120000); return () => clearInterval(t); }, [refresh]);
 
   return (<>
     <TopBar title={free ? 'Free near you' : <span className="logo"><i>🧭</i>Esplora</span>}>
@@ -56,7 +59,8 @@ export default function Deals({ mode }) {
       <div style={{ flex: 1 }}><b>Know about something free?</b>Post it so friends and neighbours see it.</div>
       <button className="btn sm" onClick={() => setPosting(true)}>Post</button></div>}
 
-    {loading && !data ? <Skeleton /> : (<>
+    <LoadBar on={loading} />
+    {loading && (!data || stale) ? <Skeleton /> : (<>
       {data?.deals.length === 0 && (free
         ? <Empty e="🌤️">Nothing free {loc.type === 'near' ? `within ${p.radius_km} km` : 'here'} yet. Esplora keeps checking. Try 🌍 Anywhere or another place.</Empty>
         : <Empty e="🧭">{sort === 'foryou' ? 'No deals match your settings yet. Try “Biggest drops”, or loosen your filters in Settings.' : 'No deals here right now.'}</Empty>)}

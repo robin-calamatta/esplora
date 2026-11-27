@@ -61,9 +61,13 @@ export function matchReason(deal, p, watches = [], { browse = false } = {}) {
   const cap = p.max_prices?.[deal.category];
   const cheapEnough = deal.is_free || deal.discount_pct >= p.min_discount || (cap && deal.price != null && deal.price <= cap);
   if (!cheapEnough) {
-    // Browsing "For you" also shows things that match your interests even without a deal price (never alerts on them)
-    if (browse && (kwHit || (deal.category === 'event' && genreHit))) return kwHit ? `Matches “${kwHit}”` : `You like ${genreHit}`;
-    return null;
+    // Browsing "For you" shows everything that fits your settings (cheapest/best first); alerts still need a real deal
+    if (!browse) return null;
+    if (deal.category === 'event' && p.genres.length && !genreHit && !kwHit) return null;
+    if (kwHit) return `Matches “${kwHit}”`;
+    if (genreHit) return `You like ${genreHit}`;
+    if (LOCAL.has(deal.category)) return 'Near you';
+    return deal.discount_pct > 0 ? `${deal.discount_pct}% below normal` : 'Fits your settings';
   }
 
   if (deal.is_free && !p.notify_free) return null;

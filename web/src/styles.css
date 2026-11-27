@@ -137,3 +137,9 @@ input[type=range] { width: 100%; accent-color: var(--brand); }
 .auth .tag { font-size: 17px; color: var(--ink-2); margin: 10px 0 26px; }
 .skel { height: 100px; margin: 0 16px 10px; border-radius: var(--r); background: linear-gradient(90deg, var(--line), var(--card), var(--line)); background-size: 200% 100%; animation: sh 1.2s infinite; }
 @keyframes sh { to { background-position: -200% 0; } }
+
+.loadbar { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 40; overflow: hidden; background: transparent; }
+.loadbar::after { content: ''; position: absolute; left: -40%; width: 40%; height: 100%; background: var(--brand); animation: lb 1s ease-in-out infinite; }
+@keyframes lb { to { left: 100%; } }
+.spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--brand-soft); border-top-color: var(--brand); animation: spin .8s linear infinite; margin: 18px auto; }
+@keyframes spin { to { transform: rotate(360deg); } }

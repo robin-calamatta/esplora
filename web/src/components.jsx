@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { money, catIcon, shortDate } from './api.js';
 
 // ---------- tiny router ----------
@@ -90,12 +90,16 @@ export function Sparkline({ points, currency }) {
 
 export function useAsync(fn, deps) {
   const [state, setState] = useState({ loading: true, data: null, error: null });
-  const run = useCallback(() => {
-    setState((s) => ({ ...s, loading: true }));
-    return fn().then((data) => setState({ loading: false, data, error: null })).catch((error) => setState({ loading: false, data: null, error }));
+  const seq = useRef(0);
+  const run = useCallback((opts = {}) => {
+    const id = ++seq.current; // ignore responses from older requests (fast tab switching)
+    setState((s) => ({ ...s, loading: true, stale: !opts.keep }));
+    return fn().then((data) => { if (id === seq.current) setState({ loading: false, stale: false, data, error: null }); })
+      .catch((error) => { if (id === seq.current) setState((s) => ({ ...s, loading: false, stale: false, error })); });
   }, deps); // eslint-disable-line
   useEffect(() => { run(); }, [run]);
-  return { ...state, reload: run, setData: (data) => setState((s) => ({ ...s, data: typeof data === 'function' ? data(s.data) : data })) };
+  return { ...state, reload: (o) => run(o), refresh: () => run({ keep: true }), setData: (data) => setState((s) => ({ ...s, data: typeof data === 'function' ? data(s.data) : data })) };
 }
 
-export const Skeleton = ({ n = 4 }) => Array.from({ length: n }, (_, i) => <div key={i} className="skel" />);
+export const Skeleton = ({ n = 4 }) => (<><div className="spinner" aria-label="Loading" />{Array.from({ length: n }, (_, i) => <div key={i} className="skel" />)}</>);
+export const LoadBar = ({ on }) => (on ? <div className="loadbar" /> : null);
