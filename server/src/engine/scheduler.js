@@ -1,0 +1,56 @@
+import { config } from '../config.js';
+import { db } from '../db.js';
+import { storeDeals, pruneDeals } from './store.js';
+import { matchAndNotify } from './matcher.js';
+import demo from '../providers/demo.js';
+import ticketmaster from '../providers/ticketmaster.js';
+import seatgeek from '../providers/seatgeek.js';
+import travelpayouts from '../providers/travelpayouts.js';
+import duffel from '../providers/duffel.js';
+import liteapi from '../providers/liteapi.js';
+import rss from '../providers/rss.js';
+
+// Add a provider: write a module with { name, label, enabled(), fetch() → normalized deals[] } and list it here.
+export const providers = [demo, ticketmaster, seatgeek, travelpayouts, duffel, liteapi, rss];
+
+const running = new Set();
+const recordRun = db.prepare(`INSERT INTO provider_runs(provider,last_run,last_ok,last_error,items) VALUES(@p, datetime('now'), @ok, @err, @n)
+  ON CONFLICT(provider) DO UPDATE SET last_run=excluded.last_run, last_ok=COALESCE(excluded.last_ok, provider_runs.last_ok),
+  last_error=excluded.last_error, items=excluded.items`);
+
+export async function runProvider(p) {
+  if (running.has(p.name) || !p.enabled()) return { skipped: true };
+  running.add(p.name);
+  const t0 = Date.now();
+  try {
+    const raw = await p.fetch();
+    const stored = storeDeals(raw);
+    const sent = await matchAndNotify(stored);
+    recordRun.run({ p: p.name, ok: new Date().toISOString(), err: null, n: stored.length });
+    console.log(`[engine] ${p.name}: ${stored.length} items, ${sent} alerts, ${Date.now() - t0}ms`);
+    return { items: stored.length, alerts: sent };
+  } catch (e) {
+    recordRun.run({ p: p.name, ok: null, err: String(e.message).slice(0, 300), n: 0 });
+    console.warn(`[engine] ${p.name} failed: ${e.message}`);
+    return { error: e.message };
+  } finally { running.delete(p.name); }
+}
+
+export const runAll = () => Promise.all(providers.map(runProvider));
+
+export function startScheduler() {
+  if (!config.engineEnabled) return console.log('[engine] disabled (ENGINE_ENABLED=false)');
+  for (const p of providers) {
+    if (!p.enabled()) continue;
+    const mins = config.intervals[p.name] ?? 60;
+    setTimeout(() => runProvider(p), 3000 + Math.random() * 5000);
+    setInterval(() => runProvider(p), mins * 60_000).unref();
+    console.log(`[engine] ${p.label}: every ${mins} min`);
+  }
+  setInterval(pruneDeals, 6 * 36e5).unref();
+}
+
+export function providerStatus() {
+  const runs = Object.fromEntries(db.prepare('SELECT * FROM provider_runs').all().map((r) => [r.provider, r]));
+  return providers.map((p) => ({ name: p.name, label: p.label, enabled: p.enabled(), interval_min: config.intervals[p.name], ...(runs[p.name] || {}) }));
+}

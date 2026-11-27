@@ -1,0 +1,44 @@
+// LiteAPI (liteapi.travel) — self-serve hotel rates. We check a 2-night stay in each place people
+// follow and in the cities they fly to cheaply, and keep per-hotel price history to spot drops.
+import { config } from '../config.js';
+import { getJSON, targets, sleep, ymd, addDays } from './util.js';
+
+const H = () => ({ 'X-API-Key': config.keys.liteapi, 'Content-Type': 'application/json', Accept: 'application/json' });
+
+export default {
+  name: 'liteapi',
+  label: 'LiteAPI hotels',
+  enabled: () => !!config.keys.liteapi,
+  async fetch() {
+    const { places } = targets();
+    const out = [];
+    for (const p of places.filter((x) => x.city && x.country)) {
+      const checkin = ymd(addDays(14)); const checkout = ymd(addDays(16));
+      const list = await getJSON(`https://api.liteapi.travel/v3.0/data/hotels?countryCode=${encodeURIComponent(p.country)}&cityName=${encodeURIComponent(p.city)}&limit=40`, { headers: H() });
+      const hotels = list?.data || [];
+      if (!hotels.length) continue;
+      const byId = Object.fromEntries(hotels.map((h) => [h.id, h]));
+      const rates = await getJSON('https://api.liteapi.travel/v3.0/hotels/rates', {
+        method: 'POST', headers: H(),
+        body: JSON.stringify({ hotelIds: hotels.map((h) => h.id), checkin, checkout, currency: p.currency || 'CAD',
+          guestNationality: p.country, occupancies: [{ adults: 2 }], timeout: 8 }),
+      }, 30000);
+      for (const r of rates?.data || []) {
+        const h = byId[r.hotelId]; if (!h) continue;
+        const rate = r.roomTypes?.[0]?.rates?.[0];
+        const total = rate?.retailRate?.total?.[0]?.amount ?? r.roomTypes?.[0]?.offerRetailRate?.amount;
+        const suggested = rate?.retailRate?.suggestedSellingPrice?.[0]?.amount;
+        if (!total) continue;
+        out.push({
+          source: 'liteapi', external_id: `${h.id}-${checkin}`, price_key: `hotel:${h.id}`,
+          category: 'hotel', title: h.name, subtitle: `${'★'.repeat(Math.round(h.stars || 0))} · ${p.city} · ${checkin} → ${checkout} · 2 nights`,
+          image: h.main_photo || h.thumbnail, price: Number(total), original_price: suggested ? Number(suggested) : null,
+          currency: p.currency || 'CAD', city: p.city, lat: h.latitude, lon: h.longitude,
+          starts_at: checkin, ends_at: checkout, url: '', audience: [],
+        });
+      }
+      await sleep(500);
+    }
+    return out;
+  },
+};

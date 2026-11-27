@@ -1,0 +1,15 @@
+# Continuous SQLite backup to any S3-compatible bucket (Cloudflare R2 free tier, Backblaze B2, AWS S3, OCI Object Storage).
+# Enabled only when LITESTREAM_BUCKET is set. Values come from environment variables.
+dbs:
+  - path: ${DB_PATH}
+    replicas:
+      - type: s3
+        bucket: ${LITESTREAM_BUCKET}
+        path: esplora
+        endpoint: ${LITESTREAM_ENDPOINT}
+        region: ${LITESTREAM_REGION}
+        access-key-id: ${LITESTREAM_ACCESS_KEY_ID}
+        secret-access-key: ${LITESTREAM_SECRET_ACCESS_KEY}
+        sync-interval: 10s
+        snapshot-interval: 24h
+        retention: 168h

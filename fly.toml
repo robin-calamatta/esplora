@@ -1,0 +1,23 @@
+app = "esplora-deals"          # change to a unique name
+primary_region = "yyz"
+
+[build]
+
+[env]
+  PORT = "8080"
+  DB_PATH = "/data/esplora.db"
+
+[mounts]
+  source = "esplora_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"   # keep running so background price checks and alerts keep going
+  min_machines_running = 1
+
+[[http_service.checks]]
+  path = "/healthz"
+  interval = "30s"
+  timeout = "5s"

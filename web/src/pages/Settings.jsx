@@ -1,0 +1,181 @@
+import { useEffect, useState } from 'react';
+import { api, get, put, post, del, patch, auth, CATS, GENRES, enablePush, pushEnabled, pushSupport } from '../api.js';
+import { Switch, useToast, useAsync, DealCard, Sheet } from '../components.jsx';
+import { TopBar, useApp } from '../App.jsx';
+
+const AUD = [['any', '🌍 Anyone'], ['solo', '🧍 Just me'], ['couple', '💑 Couple'], ['family', '👨‍👩‍👧 Family'], ['group', '🎉 Group']];
+
+export default function Settings() {
+  const { me, refreshMe, openDeal } = useApp(); const toast = useToast();
+  const [p, setP] = useState(me.prefs); const [dirty, setDirty] = useState(false);
+  const [push, setPush] = useState(false); const [cityQ, setCityQ] = useState(''); const [cities, setCities] = useState([]);
+  const [genre, setGenre] = useState(''); const [kw, setKw] = useState(p.keywords.join(', '));
+  const [watchOpen, setWatchOpen] = useState(false);
+  const welcome = location.search.includes('welcome');
+  const watches = useAsync(() => get('/watches'), []);
+  const saved = useAsync(() => get('/deals/saved'), []);
+  const status = useAsync(() => get('/status'), []);
+
+  useEffect(() => { pushEnabled().then(setPush); }, []);
+  useEffect(() => {
+    if (cityQ.length < 2) return setCities([]);
+    const t = setTimeout(() => fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityQ)}&count=6&language=en`)
+      .then((r) => r.json()).then((j) => setCities(j.results || [])).catch(() => {}), 300);
+    return () => clearTimeout(t);
+  }, [cityQ]);
+
+  const set = (k, v) => { setP((x) => ({ ...x, [k]: v })); setDirty(true); };
+  const tog = (k, v) => set(k, p[k].includes(v) ? p[k].filter((x) => x !== v) : [...p[k], v]);
+  const save = async () => {
+    const body = { ...p, keywords: kw.split(',').map((s) => s.trim()).filter(Boolean) };
+    for (const k of ['user_id']) delete body[k];
+    try { await put('/prefs', body); await refreshMe(); setDirty(false); toast('Saved — Esplora is watching ✓'); } catch (e) { toast(e.message); }
+  };
+  const locate = () => navigator.geolocation?.getCurrentPosition(async ({ coords }) => {
+    let city = p.city, country = p.country;
+    try { const j = await (await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${coords.latitude}&longitude=${coords.longitude}&localityLanguage=en`)).json(); city = j.city || j.locality || city; country = j.countryCode || country; } catch {}
+    setP((x) => ({ ...x, lat: +coords.latitude.toFixed(4), lon: +coords.longitude.toFixed(4), city, country })); setDirty(true); toast(`Location set: ${city}`);
+  }, () => toast('Location permission denied'));
+  const turnOnPush = async () => { try { await enablePush(); setPush(true); toast('Alerts on ✓'); refreshMe(); } catch (e) { toast(e.message); } };
+  const support = pushSupport();
+
+  return (<>
+    <TopBar title="Settings" back="/" />
+    {welcome && <div className="hero"><h2>Welcome, {me.user.name.split(' ')[0]} 👋</h2><p>Set where you are and what you're into. Esplora checks prices in the background and pings you when something's really cheap.</p></div>}
+
+    <Section title="🔔 Alerts on this phone">
+      {push ? <div className="kv"><span>Push notifications</span><b style={{ color: 'var(--mint)' }}>On ✓</b></div>
+        : support.ok ? <button className="btn mint block" onClick={turnOnPush}>Turn on push alerts</button>
+        : <p className="muted">{support.reason === 'ios-install' ? 'On iPhone: tap Share ↑ → “Add to Home Screen”, then open Esplora from your home screen to enable alerts.' : 'This browser can’t do push. Try Chrome on Android or Safari (installed to Home Screen) on iPhone.'}</p>}
+      {push && <button className="btn ghost sm" style={{ marginTop: 8 }} onClick={() => post('/push/test').then(() => toast('Test sent'))}>Send test alert</button>}
+      <Row label={`Max deal pings per hour: ${p.push_per_hour}`}><input type="range" min="0" max="12" value={p.push_per_hour} onChange={(e) => set('push_per_hour', +e.target.value)} /></Row>
+      <div className="row2">
+        <Row label="Quiet from"><select className="input" value={p.quiet_start ?? ''} onChange={(e) => set('quiet_start', e.target.value === '' ? null : +e.target.value)}><option value="">Off</option>{hours()}</select></Row>
+        <Row label="until"><select className="input" value={p.quiet_end ?? ''} onChange={(e) => set('quiet_end', e.target.value === '' ? null : +e.target.value)}><option value="">Off</option>{hours()}</select></Row>
+      </div>
+    </Section>
+
+    <Section title="📍 Where">
+      <div style={{ display: 'flex', gap: 8 }}>
+        <input className="input" placeholder={p.city ? `${p.city}${p.country ? ', ' + p.country : ''}` : 'Search your city'} value={cityQ} onChange={(e) => setCityQ(e.target.value)} />
+        <button className="btn ghost" onClick={locate}>📍</button>
+      </div>
+      {cities.map((c) => <button key={c.id} className="kv" style={{ width: '100%' }} onClick={() => { setP((x) => ({ ...x, city: c.name, country: c.country_code, lat: c.latitude, lon: c.longitude })); setDirty(true); setCityQ(''); setCities([]); }}>
+        <span>{c.name}</span><span className="muted">{[c.admin1, c.country].filter(Boolean).join(', ')}</span></button>)}
+      <Row label={`Local radius: ${p.radius_km} km`}><input type="range" min="5" max="300" step="5" value={p.radius_km} onChange={(e) => set('radius_km', +e.target.value)} /></Row>
+      <div className="row2">
+        <Row label="Home airport"><input className="input" maxLength={3} value={p.home_airport} onChange={(e) => set('home_airport', e.target.value.toUpperCase())} placeholder="YYZ" /></Row>
+        <Row label="Currency"><select className="input" value={p.currency} onChange={(e) => set('currency', e.target.value)}>{['CAD', 'USD', 'EUR', 'GBP', 'AUD', 'MXN'].map((c) => <option key={c}>{c}</option>)}</select></Row>
+      </div>
+    </Section>
+
+    <Section title="🗓️ When">
+      <div className="row2">
+        <Row label="From"><input className="input" type="date" value={p.date_from || ''} onChange={(e) => set('date_from', e.target.value || null)} /></Row>
+        <Row label="To"><input className="input" type="date" value={p.date_to || ''} onChange={(e) => set('date_to', e.target.value || null)} /></Row>
+      </div>
+      <p className="muted" style={{ margin: 0 }}>Leave blank for any time.</p>
+    </Section>
+
+    <Section title="🎯 What & who">
+      <Row label="Who's going"><div className="chips wrap">{AUD.map(([k, l]) => <button key={k} className={`chip sm ${p.audience === k ? 'on' : ''}`} onClick={() => set('audience', k)}>{l}</button>)}</div></Row>
+      <Row label="Alert me about"><div className="chips wrap">{CATS.filter((c) => c.id !== 'all').map((c) => <button key={c.id} className={`chip sm ${p.categories.includes(c.id) ? 'on' : ''}`} onClick={() => tog('categories', c.id)}>{c.icon} {c.label}</button>)}</div></Row>
+      <Row label="Music & event genres you like">
+        <div className="chips wrap">{[...new Set([...GENRES, ...p.genres])].map((g) => <button key={g} className={`chip sm ${p.genres.includes(g) ? 'on' : ''}`} onClick={() => tog('genres', g)}>{g}</button>)}</div>
+        <div style={{ display: 'flex', gap: 8, marginTop: 8 }}><input className="input" placeholder="Add a genre…" value={genre} onChange={(e) => setGenre(e.target.value)} />
+          <button className="btn ghost" disabled={!genre} onClick={() => { set('genres', [...p.genres, genre.toLowerCase().trim()]); setGenre(''); }}>Add</button></div>
+      </Row>
+      <Row label="Events, artists, teams or places to watch (comma-separated)"><input className="input" value={kw} onChange={(e) => { setKw(e.target.value); setDirty(true); }} placeholder="Taylor Swift, Raptors, Lisbon, Disney" /></Row>
+    </Section>
+
+    <Section title="💸 What counts as cheap">
+      <Row label={`At least ${p.min_discount}% below the normal price`}><input type="range" min="5" max="70" step="5" value={p.min_discount} onChange={(e) => set('min_discount', +e.target.value)} /></Row>
+      <p className="muted" style={{ marginTop: 0 }}>…or under these prices (optional):</p>
+      <div className="row2">{['flight', 'hotel', 'package', 'cruise', 'event', 'restaurant'].map((c) => (
+        <Row key={c} label={`${CATS.find((x) => x.id === c).icon} ${CATS.find((x) => x.id === c).label}`}>
+          <input className="input" inputMode="decimal" placeholder="—" value={p.max_prices[c] ?? ''} onChange={(e) => { const v = e.target.value; const m = { ...p.max_prices }; v ? (m[c] = Number(v)) : delete m[c]; set('max_prices', m); }} />
+        </Row>))}</div>
+      <div className="kv"><span>Always tell me about free stuff nearby</span><Switch on={p.notify_free} onChange={(v) => set('notify_free', v)} /></div>
+    </Section>
+
+    <Section title="👀 Specific watches" action={<button className="btn soft sm" onClick={() => setWatchOpen(true)}>＋ Add</button>}>
+      {watches.data?.length === 0 && <p className="muted" style={{ margin: 0 }}>Watch a route (YYZ → LIS under $600) or a keyword (“Coldplay”).</p>}
+      {watches.data?.map((w) => <div key={w.id} className="kv"><span>{w.kind === 'route' ? `✈️ ${w.origin} → ${w.destination || 'anywhere'}` : `🔎 “${w.keyword}”`}{w.max_price ? ` under $${w.max_price}` : ''}</span>
+        <button className="muted" onClick={async () => { await del(`/watches/${w.id}`); watches.reload(); }}>Remove</button></div>)}
+    </Section>
+
+    {saved.data?.length > 0 && <><div className="section-h"><h2>★ Saved deals</h2></div>{saved.data.map((d) => <DealCard key={d.id} d={d} onOpen={openDeal} />)}</>}
+
+    <Section title="🙂 Profile">
+      <Profile />
+    </Section>
+
+    <Section title="📡 Deal sources">
+      {status.data?.demo_mode && <p className="muted" style={{ marginTop: 0 }}>Sample data is on so you can try everything. Add API keys on the server to get live deals.</p>}
+      {status.data?.providers.map((s) => <div key={s.name} className="kv"><span>{s.label}</span>
+        <span className={`badge ${!s.enabled ? 'gray' : s.last_error ? '' : 'mint'}`}>{!s.enabled ? 'not set up' : s.last_error ? 'error' : s.last_ok ? `${s.items} items` : 'starting'}</span></div>)}
+    </Section>
+
+    <div className="pad" style={{ marginBottom: 30 }}><button className="btn ghost block" onClick={() => { auth.set(null); location.href = '/'; }}>Sign out</button>
+      <button className="btn block" style={{ marginTop: 10, background: 'transparent', color: 'var(--danger)' }} onClick={async () => {
+        const hasPw = !!me.user.has_password;
+        const v = prompt(hasPw ? 'Delete your account and everything in it? Enter your password to confirm.' : 'Delete your account and everything in it? Type DELETE to confirm.');
+        if (!v) return;
+        try { await api('/me', { method: 'DELETE', body: hasPw ? { password: v } : { confirm: v } }); auth.set(null); location.href = '/'; } catch (e) { toast(e.message); }
+      }}>Delete account</button></div>
+
+    {dirty && <div style={{ position: 'fixed', left: 0, right: 0, bottom: 'calc(76px + env(safe-area-inset-bottom))', padding: '0 16px', zIndex: 25, maxWidth: 560, margin: '0 auto' }}>
+      <button className="btn block" style={{ boxShadow: '0 8px 24px rgba(255,94,58,.4)' }} onClick={save}>Save changes</button></div>}
+    <WatchSheet open={watchOpen} onClose={() => setWatchOpen(false)} home={p.home_airport} onDone={() => { setWatchOpen(false); watches.reload(); }} />
+  </>);
+}
+
+const hours = () => Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{`${(h % 12) || 12}${h < 12 ? 'am' : 'pm'}`}</option>);
+const Section = ({ title, children, action }) => (<>
+  <div className="section-h"><h2>{title}</h2>{action}</div>
+  <div className="card" style={{ margin: '0 16px', padding: 16 }}>{children}</div>
+</>);
+const Row = ({ label, children }) => <div className="field" style={{ marginTop: 12, marginBottom: 4 }}><label>{label}</label>{children}</div>;
+
+function Profile() {
+  const { me, refreshMe } = useApp(); const toast = useToast();
+  const [name, setName] = useState(me.user.name); const [bio, setBio] = useState(me.user.bio || ''); const [handle, setHandle] = useState(me.user.handle);
+  const [pw, setPw] = useState({ current_password: '', new_password: '' });
+  const saveProfile = async () => { try { await patch('/me', { name, bio, handle }); refreshMe(); toast('Profile saved'); } catch (e) { toast(e.message); } };
+  const savePw = async () => { try { await patch('/me', pw); setPw({ current_password: '', new_password: '' }); refreshMe(); toast('Password saved'); } catch (e) { toast(e.message); } };
+  return (<>
+    <p className="muted" style={{ marginTop: 0 }}>{me.user.email}{me.user.google ? ' · Google connected ✓' : ''}</p>
+    <div className="row2"><Row label="Name"><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Row>
+      <Row label="Handle"><input className="input" value={handle} onChange={(e) => setHandle(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))} /></Row></div>
+    <Row label="Bio"><input className="input" value={bio} onChange={(e) => setBio(e.target.value)} placeholder="Always chasing a cheap flight" /></Row>
+    <button className="btn ghost sm" style={{ marginTop: 10 }} onClick={saveProfile}>Save profile</button>
+    <Row label={me.user.has_password ? 'Change password' : 'Set a password (optional — you sign in with Google)'}>
+      {!!me.user.has_password && <input className="input" type="password" placeholder="Current password" autoComplete="current-password" value={pw.current_password} onChange={(e) => setPw({ ...pw, current_password: e.target.value })} />}
+      <input className="input" type="password" placeholder="New password (8+ characters)" autoComplete="new-password" value={pw.new_password} onChange={(e) => setPw({ ...pw, new_password: e.target.value })} />
+    </Row>
+    <button className="btn ghost sm" style={{ marginTop: 6 }} disabled={pw.new_password.length < 8} onClick={savePw}>Save password</button>
+  </>);
+}
+
+function WatchSheet({ open, onClose, home, onDone }) {
+  const toast = useToast();
+  const [w, setW] = useState({ kind: 'route', origin: home || '', destination: '', keyword: '', max_price: '', date_from: '', date_to: '' });
+  const submit = async () => {
+    const body = { kind: w.kind, max_price: w.max_price ? Number(w.max_price) : undefined };
+    if (w.kind === 'route') Object.assign(body, { origin: w.origin, destination: w.destination || undefined, date_from: w.date_from || undefined, date_to: w.date_to || undefined });
+    else body.keyword = w.keyword;
+    try { await post('/watches', body); toast('Watching ✓'); onDone(); } catch (e) { toast(e.message); }
+  };
+  return (<Sheet open={open} onClose={onClose}>
+    <h2>New watch</h2>
+    <div className="seg" style={{ margin: '12px 0' }}><button className={w.kind === 'route' ? 'on' : ''} onClick={() => setW({ ...w, kind: 'route' })}>✈️ Route</button><button className={w.kind === 'keyword' ? 'on' : ''} onClick={() => setW({ ...w, kind: 'keyword' })}>🔎 Keyword</button></div>
+    {w.kind === 'route' ? (<>
+      <div className="row2"><Row label="From"><input className="input" maxLength={3} value={w.origin} onChange={(e) => setW({ ...w, origin: e.target.value.toUpperCase() })} placeholder="YYZ" /></Row>
+        <Row label="To"><input className="input" maxLength={3} value={w.destination} onChange={(e) => setW({ ...w, destination: e.target.value.toUpperCase() })} placeholder="LIS" /></Row></div>
+      <div className="row2"><Row label="Leave"><input className="input" type="date" value={w.date_from} onChange={(e) => setW({ ...w, date_from: e.target.value })} /></Row>
+        <Row label="Return"><input className="input" type="date" value={w.date_to} onChange={(e) => setW({ ...w, date_to: e.target.value })} /></Row></div>
+    </>) : <Row label="Keyword"><input className="input" value={w.keyword} onChange={(e) => setW({ ...w, keyword: e.target.value })} placeholder="Coldplay, Disney cruise, sushi" /></Row>}
+    <Row label="Max price (optional)"><input className="input" inputMode="decimal" value={w.max_price} onChange={(e) => setW({ ...w, max_price: e.target.value })} /></Row>
+    <button className="btn block" style={{ marginTop: 14 }} disabled={w.kind === 'route' ? w.origin.length !== 3 : !w.keyword} onClick={submit}>Start watching</button>
+  </Sheet>);
+}

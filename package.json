@@ -1,0 +1,12 @@
+{
+  "name": "esplora",
+  "private": true,
+  "description": "Esplora — deal alerts PWA (flights, hotels, packages, cruises, events, food, free stuff) with friends, groups, feed and DMs",
+  "scripts": {
+    "build": "npm --prefix web ci && npm --prefix web run build && npm --prefix server ci --omit=dev",
+    "start": "npm --prefix server start",
+    "dev:server": "npm --prefix server run dev",
+    "dev:web": "npm --prefix web run dev"
+  },
+  "engines": { "node": ">=20" }
+}

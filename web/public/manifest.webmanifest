@@ -1,0 +1,20 @@
+{
+  "name": "Esplora — Deal Alerts",
+  "short_name": "Esplora",
+  "description": "Cheap flights, hotels, cruises, packages, tickets, food deals and free stuff near you — with alerts and friends.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#fff8f4",
+  "theme_color": "#ff5e3a",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Free near me", "url": "/free" },
+    { "name": "Messages", "url": "/inbox" }
+  ]
+}

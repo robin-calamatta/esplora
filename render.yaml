@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: esplora
+    runtime: docker
+    plan: starter            # must be an always-on plan: free instances sleep and stop the background price checks
+    healthCheckPath: /healthz
+    disk:
+      name: esplora-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: PUBLIC_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: VAPID_SUBJECT
+        value: mailto:you@example.com
+      - key: DEMO_MODE
+        value: "true"
+      - key: TICKETMASTER_API_KEY
+        sync: false
+      - key: SEATGEEK_CLIENT_ID
+        sync: false
+      - key: TRAVELPAYOUTS_TOKEN
+        sync: false
+      - key: DUFFEL_ACCESS_TOKEN
+        sync: false
+      - key: LITEAPI_KEY
+        sync: false
