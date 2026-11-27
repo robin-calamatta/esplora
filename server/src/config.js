@@ -38,6 +38,9 @@ export const config = {
   // JSON array: [{"url":"https://…/feed","category":"flight","name":"Some deal blog"}]
   rssFeeds: (() => { try { return JSON.parse(process.env.DEAL_FEEDS || '[]'); } catch { return []; } })(),
 
+  // Built-in deal-news feeds for cruises, packages, hotels and flights (Google News search feeds). Set DEFAULT_FEEDS=false to turn off.
+  defaultFeeds: bool(process.env.DEFAULT_FEEDS, true),
+
   // minutes between runs per provider
   intervals: {
     demo: num(process.env.INTERVAL_DEMO, 10),

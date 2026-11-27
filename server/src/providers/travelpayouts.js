@@ -2,17 +2,20 @@
 // Returns the cheapest recently-seen fares from an origin, which is exactly the "where can I go cheap" signal.
 import { config } from '../config.js';
 import { getJSON, targets, sleep, ymd } from './util.js';
+import { nearbyAirports } from '../airports.js';
 
-function toDeal(f, month, currency) {
+function toDeal(f, month, currency, oneWay = false, nearbyOf = null) {
   const link = f.link ? `https://www.aviasales.com${f.link}${config.keys.travelpayoutsMarker ? `&marker=${config.keys.travelpayoutsMarker}` : ''}` : '';
+  const dep = f.departure_at?.slice(0, 10); const ret = f.return_at?.slice(0, 10);
   return {
-    source: 'travelpayouts', external_id: `${f.origin}-${f.destination}-${f.departure_at?.slice(0, 10)}-${f.return_at?.slice(0, 10)}`,
-    price_key: `flight:${f.origin}-${f.destination}:${month}`, // history per route-month, so drops are compared fairly
+    source: 'travelpayouts', external_id: `${f.origin}-${f.destination}-${dep}-${ret || 'ow'}`,
+    price_key: `flight:${f.origin}-${f.destination}:${month}:${oneWay ? 'ow' : 'rt'}`, // history per route-month-type, so drops compare fairly
     category: 'flight', title: `${f.origin_airport || f.origin} → ${f.destination_airport || f.destination}`,
-    subtitle: `${f.airline || ''} · ${f.transfers === 0 ? 'nonstop' : `${f.transfers ?? '?'} stop`} · ${f.departure_at?.slice(0, 10)}${f.return_at ? ' → ' + f.return_at.slice(0, 10) : ''}`,
+    subtitle: [f.airline, f.transfers === 0 ? 'nonstop' : `${f.transfers ?? '?'} stop`, oneWay ? `one way · ${dep}` : `${dep}${ret ? ' → ' + ret : ''}`,
+      nearbyOf ? `near ${nearbyOf}` : ''].filter(Boolean).join(' · '),
     url: link, price: f.price, currency: (currency || 'CAD').toUpperCase(),
-    origin: f.origin, destination: f.destination, starts_at: f.departure_at, ends_at: f.return_at,
-    tags: f.transfers === 0 ? ['nonstop'] : [],
+    origin: f.origin, destination: f.destination, starts_at: f.departure_at, ends_at: oneWay ? null : f.return_at,
+    tags: [f.transfers === 0 ? 'nonstop' : null, oneWay ? 'oneway' : 'roundtrip'].filter(Boolean),
   };
 }
 
@@ -23,19 +26,28 @@ export default {
   async fetch() {
     const { airports, routes } = targets();
     const out = [];
+    // Cheapest fares to ANYWHERE: from each home airport plus big airports nearby (e.g. YYZ → also YHM, BUF),
+    // round trips for the next 6 months and one-ways for the next 3, up to 100 destinations per search.
+    const origins = new Map();
     for (const a of airports) {
-      // search the next 3 months, or the user's window
-      const months = [];
-      const start = a.date_from ? new Date(a.date_from) : new Date();
-      for (let i = 0; i < 3; i++) { const d = new Date(start); d.setMonth(d.getMonth() + i); months.push(ymd(d).slice(0, 7)); }
-      for (const month of months) {
-        const q = new URLSearchParams({
-          origin: a.code, departure_at: month, currency: (a.currency || 'cad').toLowerCase(), sorting: 'price',
-          unique: 'true', one_way: 'false', direct: 'false', limit: '30', token: config.keys.travelpayouts,
-        });
-        const json = await getJSON(`https://api.travelpayouts.com/aviasales/v3/prices_for_dates?${q}`);
-        for (const f of json?.data || []) out.push(toDeal(f, month, a.currency));
-        await sleep(300);
+      origins.set(a.code, a);
+      for (const n of nearbyAirports(a.code, 130)) if (!origins.has(n)) origins.set(n, { ...a, code: n, nearbyOf: a.code });
+    }
+    for (const a of [...origins.values()].slice(0, 12)) {
+      const start = a.date_from && new Date(a.date_from) > new Date() ? new Date(a.date_from) : new Date();
+      for (let i = 0; i < 6; i++) {
+        const d = new Date(start); d.setMonth(d.getMonth() + i); const month = ymd(d).slice(0, 7);
+        for (const oneWay of i < 3 ? [false, true] : [false]) {
+          const q = new URLSearchParams({
+            origin: a.code, departure_at: month, currency: (a.currency || 'cad').toLowerCase(), sorting: 'price',
+            unique: 'true', one_way: String(oneWay), direct: 'false', limit: '100', token: config.keys.travelpayouts,
+          });
+          try {
+            const json = await getJSON(`https://api.travelpayouts.com/aviasales/v3/prices_for_dates?${q}`);
+            for (const f of json?.data || []) out.push(toDeal(f, month, a.currency, oneWay, a.nearbyOf));
+          } catch (e) { console.warn(`[travelpayouts] ${a.code} ${month}: ${e.message}`); }
+          await sleep(350);
+        }
       }
     }
     // Fares to the specific places people said they want to go (next 2 months)
@@ -46,7 +58,7 @@ export default {
         const q = new URLSearchParams({ origin: r.origin, destination: r.destination, departure_at: month, currency: (r.currency || 'cad').toLowerCase(),
           sorting: 'price', unique: 'false', one_way: 'false', limit: '5', token: config.keys.travelpayouts });
         const json = await getJSON(`https://api.travelpayouts.com/aviasales/v3/prices_for_dates?${q}`);
-        for (const f of json?.data || []) out.push(toDeal(f, month, r.currency));
+        for (const f of json?.data || []) out.push(toDeal(f, month, r.currency, false));
         await sleep(300);
       }
     }

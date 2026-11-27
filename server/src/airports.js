@@ -63,10 +63,29 @@ export function currencyFor(country) {
 
 // Watched when a user has "Travel deals anywhere" on, so hotel/event deals exist beyond their own city.
 export const POPULAR_PLACES = [
-  { city: 'New York', country: 'US', lat: 40.7128, lon: -74.006 }, { city: 'Las Vegas', country: 'US', lat: 36.1699, lon: -115.1398 },
-  { city: 'Orlando', country: 'US', lat: 28.5383, lon: -81.3792 }, { city: 'Miami', country: 'US', lat: 25.7617, lon: -80.1918 },
-  { city: 'Cancun', country: 'MX', lat: 21.1619, lon: -86.8515 }, { city: 'Punta Cana', country: 'DO', lat: 18.5601, lon: -68.3725 },
-  { city: 'Montreal', country: 'CA', lat: 45.5019, lon: -73.5674 }, { city: 'Vancouver', country: 'CA', lat: 49.2827, lon: -123.1207 },
-  { city: 'Toronto', country: 'CA', lat: 43.6532, lon: -79.3832 }, { city: 'London', country: 'GB', lat: 51.5072, lon: -0.1276 },
-  { city: 'Paris', country: 'FR', lat: 48.8566, lon: 2.3522 }, { city: 'Lisbon', country: 'PT', lat: 38.7223, lon: -9.1393 },
-];
+  // Canada
+  ['Toronto','CA',43.6532,-79.3832],['Montreal','CA',45.5019,-73.5674],['Vancouver','CA',49.2827,-123.1207],['Calgary','CA',51.0447,-114.0719],
+  ['Ottawa','CA',45.4215,-75.6972],['Quebec City','CA',46.8139,-71.208],['Halifax','CA',44.6488,-63.5752],['Niagara Falls','CA',43.0896,-79.0849],
+  ['Banff','CA',51.1784,-115.5708],['Victoria','CA',48.4284,-123.3656],
+  // USA
+  ['New York','US',40.7128,-74.006],['Las Vegas','US',36.1699,-115.1398],['Orlando','US',28.5383,-81.3792],['Miami','US',25.7617,-80.1918],
+  ['Los Angeles','US',34.0522,-118.2437],['San Francisco','US',37.7749,-122.4194],['Chicago','US',41.8781,-87.6298],['Boston','US',42.3601,-71.0589],
+  ['Nashville','US',36.1627,-86.7816],['New Orleans','US',29.9511,-90.0715],['Honolulu','US',21.3069,-157.8583],['San Diego','US',32.7157,-117.1611],
+  ['Fort Lauderdale','US',26.1224,-80.1373],['Tampa','US',27.9506,-82.4572],
+  // Caribbean & Mexico
+  ['Cancun','MX',21.1619,-86.8515],['Puerto Vallarta','MX',20.6534,-105.2253],['Mexico City','MX',19.4326,-99.1332],['Punta Cana','DO',18.5601,-68.3725],
+  ['Montego Bay','JM',18.4762,-77.8939],['Varadero','CU',23.1394,-81.2861],['Nassau','BS',25.0443,-77.3504],['San Juan','PR',18.4655,-66.1057],
+  // Europe
+  ['London','GB',51.5072,-0.1276],['Paris','FR',48.8566,2.3522],['Lisbon','PT',38.7223,-9.1393],['Barcelona','ES',41.3874,2.1686],
+  ['Rome','IT',41.9028,12.4964],['Amsterdam','NL',52.3676,4.9041],['Dublin','IE',53.3498,-6.2603],['Reykjavik','IS',64.1466,-21.9426],
+  // Further
+  ['Tokyo','JP',35.6762,139.6503],['Bangkok','TH',13.7563,100.5018],['Dubai','AE',25.2048,55.2708],['Sydney','AU',-33.8688,151.2093],
+].map(([city, country, lat, lon]) => ({ city, country, lat, lon }));
+
+
+/** Other major airports within `km` of an airport (e.g. YYZ → YHM, BUF), nearest first. */
+export function nearbyAirports(code, km = 130) {
+  const a = AIRPORTS.find((x) => x.code === code); if (!a) return [];
+  return AIRPORTS.filter((x) => x.code !== code).map((x) => ({ code: x.code, d: distanceKm(a.lat, a.lon, x.lat, x.lon) }))
+    .filter((x) => x.d <= km).sort((x, y) => x.d - y.d).map((x) => x.code);
+}

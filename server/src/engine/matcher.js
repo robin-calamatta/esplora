@@ -1,5 +1,6 @@
 import { db, J } from '../db.js';
 import { notify } from '../notify.js';
+import { nearbyAirports } from '../airports.js';
 
 export const km = (a, b, c, d) => {
   const R = 6371, t = (x) => (x * Math.PI) / 180;
@@ -48,7 +49,10 @@ export function matchReason(deal, p, watches = [], { browse = false } = {}) {
     if (!nearAPlace()) return null;
   }
   if (deal.category === 'hotel' && !p.anywhere && (deal.lat != null || deal.city) && !nearAPlace()) return null;
-  if (deal.category === 'flight' && p.home_airport && deal.origin && deal.origin !== p.home_airport.toUpperCase()) return null;
+  if (deal.category === 'flight' && p.home_airport && deal.origin) {
+    const home = p.home_airport.toUpperCase();
+    if (deal.origin !== home && !nearbyAirports(home, 130).includes(deal.origin)) return null;
+  }
   if (!inWindow(deal, p.date_from, p.date_to)) return null;
   if (p.audience !== 'any' && deal.audience?.length && !deal.audience.includes(p.audience)) return null;
 

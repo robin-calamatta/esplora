@@ -40,7 +40,7 @@ export function targets() {
   if (anyAnywhere) for (const p of POPULAR_PLACES) {
     if (!placeList.some((x) => x.lat != null && Math.abs(x.lat - p.lat) < 0.3 && Math.abs(x.lon - p.lon) < 0.3)) explore.push({ ...p, currency: placeList[0]?.currency || 'CAD', radius_km: 30 });
   }
-  return { places: placeList.slice(0, 60), explore: explore.slice(0, 40), airports: [...airports.values()].slice(0, 25),
+  return { places: placeList.slice(0, 60), explore: explore.slice(0, 70), airports: [...airports.values()].slice(0, 25),
     routes: [...routes.values()].slice(0, 30), genres: [...genres] };
 }
 
