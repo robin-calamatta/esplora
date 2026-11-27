@@ -36,8 +36,9 @@ export default function DealSheet({ id, onClose }) {
         <div style={{ display: 'flex' }}>{d.claimers.slice(0, 5).map((u, i) => <div key={u.id} style={{ marginLeft: i ? -10 : 0, border: '2px solid var(--bg)', borderRadius: '50%' }}><Avatar user={u} size={28} /></div>)}</div>
         <span className="muted">{d.claimers.map((u) => u.name.split(' ')[0]).slice(0, 2).join(', ')}{d.claimers.length > 2 ? ` +${d.claimers.length - 2}` : ''} grabbed this</span></div>}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-        {d.url ? <a className="btn" style={{ gridColumn: '1 / -1' }} href={d.url} target="_blank" rel="noreferrer">Get this deal ↗</a>
-          : <div className="muted" style={{ gridColumn: '1/-1', textAlign: 'center' }}>{d.is_sample ? 'Sample listing — add API keys for live deals.' : 'Book directly with the provider.'}</div>}
+        {d.link && <a className="btn" style={{ gridColumn: '1 / -1' }} href={d.link} target="_blank" rel="noopener">{d.link_label || 'Get this deal'} ↗</a>}
+        {d.link_is_search && <div className="muted" style={{ gridColumn: '1/-1', textAlign: 'center', fontSize: 12 }}>
+          {d.is_sample ? 'Sample listing: this opens a real search so you can compare.' : 'This source doesn’t give a direct link, so this opens a search with the details filled in.'}</div>}
         <button className="btn ghost" onClick={save}>{d.saved ? '★ Saved' : '☆ Save'}</button>
         <button className="btn ghost" onClick={() => setShare(true)}>↗ Share</button>
         <button className="btn mint" style={{ gridColumn: '1 / -1' }} onClick={claim}>✓ I grabbed it</button>

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
-import { get, post, ago } from '../api.js';
-import { Avatar, Empty, Skeleton, useAsync, useRouter } from '../components.jsx';
+import { get, post, del, ago } from '../api.js';
+import { Avatar, Empty, Skeleton, useAsync, useRouter, useToast } from '../components.jsx';
 import { TopBar, useApp } from '../App.jsx';
 
 const ICON = { deal: '🔥', deal_drop: '⬇️', deal_group: '👥', friend_request: '👋', friend_accepted: '🤝', group_invite: '✉️', group_join: '👥', group_share: '📣',
@@ -19,18 +19,32 @@ export default function Inbox({ initial }) {
 }
 
 function Alerts() {
-  const { live, openDeal, refreshCounts } = useApp(); const { go } = useRouter();
-  const { data, loading } = useAsync(() => get('/notifications'), [live]);
+  const { live, openDeal, refreshCounts } = useApp(); const { go } = useRouter(); const toast = useToast();
+  const { data, loading, setData } = useAsync(() => get('/notifications'), [live]);
   useEffect(() => { if (data?.unread) post('/notifications/read').then(refreshCounts); }, [data]); // eslint-disable-line
   if (loading && !data) return <Skeleton />;
   if (!data.items.length) return <Empty e="🔕">No alerts yet. When prices drop on things you care about, they land here and on your phone.</Empty>;
-  return data.items.map((n) => (
-    <button key={n.id} className="card person" style={{ width: 'calc(100% - 32px)', textAlign: 'left', borderLeft: n.read_at ? '' : '3px solid var(--brand)' }}
-      onClick={() => (n.data?.deal_id ? openDeal(n.data.deal_id) : go(n.url || '/'))}>
-      <span style={{ fontSize: 24 }}>{ICON[n.type] || '🔔'}</span>
-      <div className="who"><b style={{ fontSize: 14 }}>{n.title}</b><span>{n.body}</span></div>
-      <span className="muted">{ago(n.created_at)}</span>
-    </button>));
+  const remove = async (id) => { setData((d) => ({ ...d, items: d.items.filter((n) => n.id !== id) })); await del(`/notifications/${id}`); refreshCounts(); };
+  const clearAll = async () => {
+    if (!confirm(`Clear all ${data.items.length} alerts?`)) return;
+    await del('/notifications'); setData({ items: [], unread: 0 }); refreshCounts(); toast('Alerts cleared');
+  };
+  return (<>
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '0 16px 10px' }}>
+      <span className="muted">{data.items.length} alert{data.items.length === 1 ? '' : 's'}</span>
+      <button className="btn ghost sm" onClick={clearAll}>Clear all</button>
+    </div>
+    {data.items.map((n) => (
+      <div key={n.id} className="card person" style={{ borderLeft: n.read_at ? '' : '3px solid var(--brand)' }}>
+        <button style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 0, textAlign: 'left' }}
+          onClick={() => (n.data?.deal_id ? openDeal(n.data.deal_id) : go(n.url || '/'))}>
+          <span style={{ fontSize: 24 }}>{ICON[n.type] || '🔔'}</span>
+          <div className="who"><b style={{ fontSize: 14 }}>{n.title}</b><span>{n.body}</span></div>
+          <span className="muted">{ago(n.created_at)}</span>
+        </button>
+        <button className="muted" aria-label="Dismiss alert" style={{ padding: '6px 4px 6px 8px', fontSize: 16 }} onClick={() => remove(n.id)}>✕</button>
+      </div>))}
+  </>);
 }
 
 function Threads() {

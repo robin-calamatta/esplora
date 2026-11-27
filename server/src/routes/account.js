@@ -137,6 +137,14 @@ r.get('/notifications', (req, res) => {
   const rows = db.prepare('SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 100').all(req.user.id);
   res.json({ items: rows.map((n) => ({ ...n, data: J.parse(n.data, {}) })), unread: rows.filter((n) => !n.read_at).length });
 });
+r.delete('/notifications', (req, res) => { // clear all
+  const n = db.prepare('DELETE FROM notifications WHERE user_id=?').run(req.user.id).changes;
+  res.json({ ok: true, removed: n });
+});
+r.delete('/notifications/:id', (req, res) => {
+  db.prepare('DELETE FROM notifications WHERE id=? AND user_id=?').run(req.params.id, req.user.id);
+  res.json({ ok: true });
+});
 r.post('/notifications/read', (req, res) => {
   db.prepare(`UPDATE notifications SET read_at=datetime('now') WHERE user_id=? AND read_at IS NULL`).run(req.user.id); res.json({ ok: true });
 });
