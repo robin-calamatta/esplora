@@ -1,0 +1,45 @@
+# Production stack for one server (Oracle Always Free ARM, or any Docker host).
+# No ports are opened: Cloudflare Tunnel connects outbound and serves your domain over HTTPS.
+#   docker compose -f docker-compose.prod.yml up -d --build
+services:
+  esplora:
+    build: .
+    container_name: esplora
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DB_PATH: /data/esplora.db
+    volumes:
+      - esplora-data:/data
+    labels:
+      autoheal: "true"
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  # Cloudflare Tunnel: public hostname esplora.yourdomain.com → http://esplora:8080
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: esplora-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN}
+    depends_on: [esplora]
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "3" }
+
+  # Restarts Esplora automatically if its health check (/healthz, includes the DB) fails
+  autoheal:
+    image: willfarrell/autoheal:latest
+    container_name: esplora-autoheal
+    restart: unless-stopped
+    environment:
+      AUTOHEAL_CONTAINER_LABEL: autoheal
+      AUTOHEAL_INTERVAL: 30
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+
+volumes:
+  esplora-data:

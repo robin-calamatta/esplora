@@ -47,126 +47,107 @@ npm run dev:web                   # Vite on :5173 (proxies /api to :8080)
 ```
 Open http://localhost:5173, create two accounts (use a private window for the second), add each other as friends, and turn on alerts. `localhost` counts as a secure origin, so push works on your computer without HTTPS.
 
-## Deploy (recommended production setup, $0/month)
+## Deploy (Oracle Always Free + Docker + Cloudflare + GitHub Actions, $0/month)
 
 | Piece | Service | Why |
 |---|---|---|
-| Server | **Oracle Cloud Always Free** ARM VM (2 OCPU / 12 GB), account upgraded to **Pay-As-You-Go** | Always-on, no sleeping. PAYG stops Oracle reclaiming "idle" free VMs, and you still pay $0 within the free limits |
-| Deploys, HTTPS, restarts | **Coolify** (self-hosted) | Auto-deploys on `git push`, restarts the container if the health check fails |
-| Domain, CDN, no open ports | **Cloudflare** (free) + Cloudflare Tunnel | Hides the server IP, absorbs traffic spikes and attacks, caches static files |
-| Backups | **Litestream → Cloudflare R2** (free 10 GB) | Every DB change is copied off the server within about 10 s. A wiped server restores itself on the next start |
-| Monitoring | **UptimeRobot** (free) on `/healthz` | Texts or emails you if the site goes down |
+| Server | **Oracle Cloud Always Free** ARM VM (2 OCPU / 12 GB) | Always on, never sleeps |
+| Run and self-heal | **Docker Compose** (`docker-compose.prod.yml`) | Restarts after crashes and reboots. `autoheal` restarts the app if `/healthz` fails |
+| Domain, HTTPS, no open ports | **Cloudflare** (free) + **Cloudflare Tunnel** (a container in the stack) | No ports opened on the server. Cloudflare serves HTTPS and absorbs attacks |
+| Auto-deploy and test | **GitHub Actions** (`.github/workflows/deploy.yml`) | Every push to `main` deploys, waits for healthy, then runs the full smoke test |
+| Backups | **Litestream → Cloudflare R2** (free 10 GB) | Every DB change copied off-server within about 10 s, and restored automatically on a fresh server |
+| Monitoring | **UptimeRobot** (free) on `/healthz` | Emails or texts you if it goes down |
 
 The only cost is a domain, about $10 to $15 a year.
 
-### 1. Put the code in Git
-```bash
-unzip esplora.zip && cd esplora
-git init -b main
-git add .
-git commit -m "Esplora: initial commit"
-gh repo create esplora --private --source=. --push      # or create an empty private repo on github.com, then:
-# git remote add origin git@github.com:<you>/esplora.git && git push -u origin main
-```
-`.gitignore` already excludes `node_modules`, `.env`, builds and database files, so no secrets get committed.
-
-### 2. Create the server (Oracle)
-1. Sign up at cloud.oracle.com and pick **Canada Southeast (Toronto)** as the home region. This can't be changed later.
-2. Go to **Billing → Upgrade to Pay As You Go**. You stay at $0 inside the Always Free limits, and it stops idle reclamation.
-3. Go to **Compute → Instances → Create**:
+### 1. Create the server (Oracle)
+1. Sign up at cloud.oracle.com with home region **Canada Southeast (Toronto)**. Optionally upgrade to Pay As You Go to stop idle reclamation, and add a $1 budget alert under **Billing → Budgets**.
+2. Go to **Compute → Instances → Create**:
    - Image: Ubuntu 24.04
-   - Shape: `VM.Standard.A1.Flex`, **2 OCPU / 12 GB**
+   - Shape: `VM.Standard.A1.Flex`, **2 OCPU / 12 GB** (must say *Always Free-eligible*)
    - Boot volume: 100 GB
    - Paste your SSH public key.
+3. From your PC, run `ssh ubuntu@<public-ip>`.
 
-   If you get "Out of capacity", retry later or try another availability domain.
-4. SSH in: `ssh ubuntu@<public-ip>`. Ubuntu images on Oracle have iptables rules that block web ports. You don't need to open anything because the Tunnel connects outbound.
-
-### 3. Install Coolify
+### 2. Set up the server (one script)
 ```bash
-curl -fsSL https://cdn.coollabs.io/coolify/install.sh | sudo bash
+curl -fsSLO https://raw.githubusercontent.com/<you>/esplora/main/deploy/setup-server.sh   # private repo? paste the file with nano instead
+bash setup-server.sh git@github.com:<you>/esplora.git
 ```
-For first login only, open an SSH tunnel: `ssh -L 8000:localhost:8000 ubuntu@<ip>`. Then go to http://localhost:8000 and create the admin account.
+The script:
+- updates Ubuntu and turns on automatic security updates
+- installs Docker
+- adds 2 GB of swap
+- makes a **deploy key** and pauses so you can add it to GitHub (**repo → Settings → Deploy keys**, read-only)
+- clones the repo to `~/esplora`
 
-### 4. Cloudflare domain and Tunnel
+### 3. Cloudflare: domain and tunnel
 1. Add your domain to Cloudflare (free plan) and switch the nameservers at your registrar.
-2. Go to **Zero Trust → Networks → Tunnels → Create tunnel (cloudflared)** and copy the install token. Install the tunnel on the server:
-   ```bash
-   curl -L -o cloudflared.deb https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64.deb
-   sudo dpkg -i cloudflared.deb && sudo cloudflared service install <TUNNEL_TOKEN>
-   ```
-3. In the tunnel's **Public hostnames**, add:
-   - `esplora.yourdomain.com` → `http://localhost:80` (Coolify's proxy)
-   - `coolify.yourdomain.com` → `http://localhost:8000` (the dashboard; protect it with **Zero Trust → Access**, email one-time PIN to you only)
-4. In Cloudflare, go to **SSL/TLS → Edge Certificates** and turn on **Always Use HTTPS**. Cloudflare handles the certificate, and the tunnel encrypts traffic to the server.
+2. Go to **Zero Trust → Networks → Tunnels → Create a tunnel → Cloudflared**, name it `esplora`, and copy the token. It's the long string after `--token` in the install command. You don't need to run that command.
+3. Under **Public hostname**, add `esplora.yourdomain.com` → **HTTP** → `esplora:8080`.
+4. Go to **SSL/TLS → Edge Certificates** and turn on **Always Use HTTPS**.
 
-### 5. Backups bucket (Cloudflare R2)
-Go to **R2 → Create bucket** and name it `esplora-backups`. Then go to **Manage R2 API tokens → Create**, with Object Read & Write on that bucket. Note:
+### 4. Backups (Cloudflare R2)
+Go to **R2 → Create bucket** and name it `esplora-backups`. Then **Manage API tokens → Create**, with Object Read & Write on that bucket. Note:
 - Access Key ID
-- Secret Access Key
+- Secret
 - Endpoint: `https://<account-id>.r2.cloudflarestorage.com`
 
-### 6. Google sign-in
-1. Go to console.cloud.google.com, create a project, and open **APIs & Services → OAuth consent screen**. Choose External, add the app name, support email, logo and your domain, then **Publish app**. Basic sign-in (email and profile) doesn't need Google's review.
-2. Go to **Credentials → Create credentials → OAuth client ID → Web application**:
-   - **Authorized JavaScript origins:** `https://esplora.yourdomain.com` (and `http://localhost:8080`, `http://localhost:5173` for development)
-   - **Authorized redirect URIs:** `https://esplora.yourdomain.com/api/auth/google/redirect` (used by the installed app)
-3. Copy the **Client ID**. You don't need the client secret.
+### 5. Google sign-in
+1. Go to console.cloud.google.com → **APIs & Services**. On the **OAuth consent screen**, choose External, fill it in and **Publish**.
+2. Go to **Credentials → OAuth client ID → Web application**:
+   - **Authorized JavaScript origins:** `https://esplora.yourdomain.com` (and `http://localhost:5173`, `http://localhost:8080` for development)
+   - **Authorized redirect URIs:** `https://esplora.yourdomain.com/api/auth/google/redirect`
+3. Copy the Client ID.
 
-### 7. Deploy Esplora in Coolify
-1. Go to **+ New → Application → GitHub App** (connect GitHub) and pick the `esplora` repo, branch `main`.
-2. Set **Build pack: Dockerfile** and **Port: 8080**.
-3. Set **Domain:** `http://esplora.yourdomain.com`. Use `http://` here: Cloudflare already serves HTTPS, and `https://` in Coolify causes a redirect loop through the tunnel.
-4. Under **Storage**, add a volume with destination path `/data`. **Without this, every deploy wipes all accounts.**
-5. Under **Environment variables**, paste everything from `.env.example` and fill in:
-   - `PUBLIC_URL=https://esplora.yourdomain.com`
-   - `JWT_SECRET`: from `openssl rand -hex 48`
-   - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`: from `npm --prefix server run vapid` on your machine
-   - `VAPID_SUBJECT=mailto:you@yourdomain.com`
-   - `GOOGLE_CLIENT_ID`
-   - `LITESTREAM_BUCKET`, `LITESTREAM_ENDPOINT`, `LITESTREAM_ACCESS_KEY_ID`, `LITESTREAM_SECRET_ACCESS_KEY`
-   - `ADMIN_TOKEN`: any long random string
-   - Deal API keys as you get them
-6. Under **Health check**, set the path to `/healthz`. Turn on **Auto deploy** so every `git push` to `main` redeploys.
-7. Click **Deploy**. The logs should show `[backup] Continuous backup … is ON` and `[engine] … items`.
+### 6. Fill in secrets and start it
+On the server, run `nano ~/esplora/.env` and set:
+- `PUBLIC_URL=https://esplora.yourdomain.com`
+- `JWT_SECRET`: generate with `openssl rand -hex 48`
+- `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`: generate with `docker run --rm node:22-alpine npx -y web-push generate-vapid-keys`
+- `VAPID_SUBJECT=mailto:you@yourdomain.com`
+- `GOOGLE_CLIENT_ID`
+- `TUNNEL_TOKEN`
+- `LITESTREAM_BUCKET`, `LITESTREAM_ENDPOINT`, `LITESTREAM_ACCESS_KEY_ID`, `LITESTREAM_SECRET_ACCESS_KEY`
+- `ADMIN_TOKEN`: any long random string
+- Deal API keys when you have them
 
-### 8. Prove everything works
+Save and exit (Ctrl+O, Enter, Ctrl+X). Then start everything:
 ```bash
-npm --prefix server install          # once, on your machine
-npm --prefix server run smoke -- https://esplora.yourdomain.com
+newgrp docker
+cd ~/esplora && docker compose -f docker-compose.prod.yml up -d --build
+docker logs -f esplora     # expect "[backup] … ON" and "[engine] … items"; Ctrl+C to stop watching
 ```
-This creates two throwaway accounts and checks every feature against the live site, then deletes them:
-- sign-up, sign-in and a wrong-password rejection
-- preferences and people search
-- DMs being blocked before friendship
-- friend request and accept
-- a live DM through Cloudflare
-- a group invite, accept and share
-- save and claim
-- a post, like and comment
-- a community deal
-- a ticket share, request and give
-- notifications
-- the push key
-- the background engine
+Open `https://esplora.yourdomain.com`.
 
-It ends with **All checks passed**, or tells you exactly what failed. Then sign in with Google on your phone, install the app and turn on alerts. Use **Settings → Send test alert** to check push.
+### 7. Auto-deploy from GitHub
+1. On your PC, make a key just for GitHub Actions: `ssh-keygen -t ed25519 -f $HOME\.ssh\esplora_actions -N '""'`
+2. Put its **public** half on the server: `echo "<contents of esplora_actions.pub>" >> ~/.ssh/authorized_keys`
+3. In GitHub, go to **repo → Settings → Secrets and variables → Actions**:
+   - **Secrets:** `SSH_HOST` = server IP, `SSH_USER` = `ubuntu`, `SSH_KEY` = the **private** key (`Get-Content $HOME\.ssh\esplora_actions`)
+   - **Variables:** `SITE_URL` = `https://esplora.yourdomain.com` (turns on the live smoke test after each deploy)
+4. Push any commit, or go to **Actions → Deploy → Run workflow**. A green run means the site is deployed, healthy, and every feature passed.
 
-### 9. Monitoring
-On uptimerobot.com, create an HTTP(s) monitor for `https://esplora.yourdomain.com/healthz` every 5 minutes, with email or SMS alerts. `/healthz` checks the database too, not just that the process is alive.
+### 8. Monitoring
+On uptimerobot.com, create an HTTP(s) monitor for `https://esplora.yourdomain.com/healthz` every 5 minutes, with email or SMS alerts.
 
 ### Day-to-day
-- **Ship a change:** `git commit -am "…" && git push`. Coolify builds and swaps the container, and the volume and data stay.
-- **Restore after disaster:** recreate the app in Coolify with the same env vars and an empty `/data` volume. On first start it restores the latest backup from R2 by itself.
-- **Grow:** first raise the deal API quotas. Then move the engine into its own Coolify app with `ENGINE_ENABLED=false` on the web app. Running several web copies needs Postgres and Redis (a code change).
+- **Ship a change:** `git push`. GitHub deploys and tests it.
+- **Logs:** `docker logs --tail 200 esplora`
+- **Restart:** `docker compose -f docker-compose.prod.yml restart esplora`
+- **Restore after disaster:**
+  1. Make a new server and run steps 2 and 6 with the same `.env`.
+  2. Esplora restores the newest backup from R2 on first start.
+  3. Update `SSH_HOST` in GitHub.
+- **Run the smoke test by hand:** `npm --prefix server run smoke -- https://esplora.yourdomain.com`
 
 ### Honest limits
-- **No uptime guarantee.** This setup restarts itself after crashes, survives redeploys, and restores data after a total server loss, but it's still a single server. If Oracle's region has an outage, the site is down until it recovers. About 10 seconds of data could be lost in a worst-case crash.
-- **Rate limits** key on the visitor's real IP via Cloudflare's `CF-Connecting-IP`, so one busy visitor can't block sign-ups for everyone.
+- **Single server.** It restarts itself, survives reboots and redeploys, and restores from backup after a total loss. But an Oracle region outage means downtime until it recovers. In a worst-case crash, about 10 seconds of data could be lost.
+- **Deploy restarts.** Each deploy restarts the app for a few seconds. Open phones reconnect on their own.
 
 ### Other ways to run it
-- **Any Docker host:** `cp .env.example .env && docker compose up -d --build`, behind HTTPS.
-- **Render or Fly.io:** `render.yaml` / `fly.toml` are included. Use always-on paid instances, because free ones sleep and stop alerts.
+- **Any Docker host:** use the same `docker-compose.prod.yml`.
+- **Render or Fly.io:** `render.yaml` / `fly.toml` are included. Use always-on paid instances.
 - **Plain Node 20+:** `npm run build && npm start` under pm2 or systemd.
 
 ## Installing on phones
