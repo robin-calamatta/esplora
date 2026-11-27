@@ -70,6 +70,7 @@ r.delete('/me', wrap(async (req, res) => {
   if (u.has_password ? !(await bcrypt.compare(String(req.body?.password || ''), u.password_hash)) : req.body?.confirm !== 'DELETE')
     return bad(res, u.has_password ? 'Password is incorrect' : 'Type DELETE to confirm', 401);
   db.prepare('DELETE FROM groups_ WHERE owner_id=?').run(u.id);
+  db.prepare("DELETE FROM deals WHERE source='community' AND posted_by=?").run(u.id); // their posted deals go with them
   db.prepare('DELETE FROM users WHERE id=?').run(u.id);
   res.json({ ok: true });
 }));

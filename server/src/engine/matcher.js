@@ -20,7 +20,7 @@ export function loadPrefs(row) {
 }
 
 /** Does this deal fit what this person said they want? Returns a reason string or null. */
-export function matchReason(deal, p, watches = []) {
+export function matchReason(deal, p, watches = [], { browse = false } = {}) {
   const text = `${deal.title} ${deal.subtitle} ${deal.city}`.toLowerCase();
   const genres = deal.genres || [];
 
@@ -52,13 +52,17 @@ export function matchReason(deal, p, watches = []) {
   if (!inWindow(deal, p.date_from, p.date_to)) return null;
   if (p.audience !== 'any' && deal.audience?.length && !deal.audience.includes(p.audience)) return null;
 
-  const cap = p.max_prices?.[deal.category];
-  const cheapEnough = deal.is_free || deal.discount_pct >= p.min_discount || (cap && deal.price != null && deal.price <= cap);
-  if (!cheapEnough) return null;
-
-  if (deal.is_free && !p.notify_free) return null;
   const genreHit = genres.find((g) => p.genres.some((pg) => g.includes(pg) || pg.includes(g)));
   const kwHit = p.keywords.find((k) => text.includes(k));
+  const cap = p.max_prices?.[deal.category];
+  const cheapEnough = deal.is_free || deal.discount_pct >= p.min_discount || (cap && deal.price != null && deal.price <= cap);
+  if (!cheapEnough) {
+    // Browsing "For you" also shows things that match your interests even without a deal price (never alerts on them)
+    if (browse && (kwHit || (deal.category === 'event' && genreHit))) return kwHit ? `Matches “${kwHit}”` : `You like ${genreHit}`;
+    return null;
+  }
+
+  if (deal.is_free && !p.notify_free) return null;
   if (deal.category === 'event' && p.genres.length && !genreHit && !kwHit) return null;
 
   if (kwHit) return `Matches “${kwHit}”`;

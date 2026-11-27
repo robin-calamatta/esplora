@@ -65,7 +65,7 @@ r.get('/deals/for-you', (req, res) => {
   const out = [];
   for (const d of rows) {
     const dd = dealOut(d, req.user.id);
-    const reason = matchReason(dd, p, watches);
+    const reason = matchReason(dd, p, watches, { browse: true });
     if (reason) out.push({ ...dd, reason });
     if (out.length >= 60) break;
   }

@@ -18,13 +18,14 @@ export default {
       const json = await getJSON(`https://api.seatgeek.com/2/events?${q}`);
       for (const e of json?.events || []) {
         const s = e.stats || {};
-        if (s.lowest_price == null) continue;
+        // SeatGeek often omits prices for API partners now; keep the event anyway (it still links to tickets)
+        const low = s.lowest_price ?? s.lowest_sg_base_price ?? s.lowest_price_good_deals ?? null;
         const genres = (e.performers || []).flatMap((pf) => (pf.genres || []).map((g) => g.name)).concat(e.type ? [e.type.replace(/_/g, ' ')] : []);
         out.push({
           source: 'seatgeek', external_id: e.id, category: 'event',
           title: e.short_title || e.title, subtitle: [e.venue?.name, e.venue?.city].filter(Boolean).join(' · '),
           url: e.url, image: e.performers?.[0]?.image,
-          price: s.lowest_price, original_price: s.median_price || s.average_price || null, currency: 'USD',
+          price: low, original_price: low != null ? (s.median_price || s.average_price || null) : null, currency: 'USD',
           city: e.venue?.city, country: (e.venue?.country || p.country || '').slice(0, 2), lat: e.venue?.location?.lat, lon: e.venue?.location?.lon,
           starts_at: e.datetime_utc ? e.datetime_utc + 'Z' : null, genres,
           audience: audienceFrom(`${e.title} ${e.type}`),
