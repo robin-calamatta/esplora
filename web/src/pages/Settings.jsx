@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { api, get, put, post, del, patch, auth, CATS, GENRES, enablePush, pushEnabled, pushSupport } from '../api.js';
+import { api, get, put, post, del, patch, auth, CATS, GENRES, enablePush, pushEnabled, pushSupport, autoLocate } from '../api.js';
 import { Switch, useToast, useAsync, DealCard, Sheet } from '../components.jsx';
 import { TopBar, useApp } from '../App.jsx';
+import { LocateHero } from './Deals.jsx';
 
 const AUD = [['any', '🌍 Anyone'], ['solo', '🧍 Just me'], ['couple', '💑 Couple'], ['family', '👨‍👩‍👧 Family'], ['group', '🎉 Group']];
 
@@ -11,6 +12,13 @@ export default function Settings() {
   const [push, setPush] = useState(false); const [cityQ, setCityQ] = useState(''); const [cities, setCities] = useState([]);
   const [genre, setGenre] = useState(''); const [kw, setKw] = useState(p.keywords.join(', '));
   const [watchOpen, setWatchOpen] = useState(false);
+  const [destQ, setDestQ] = useState(''); const [destResults, setDestResults] = useState([]);
+  useEffect(() => {
+    if (destQ.length < 2) return setDestResults([]);
+    const t = setTimeout(() => fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(destQ)}&count=6&language=en`)
+      .then((r) => r.json()).then((j) => setDestResults(j.results || [])).catch(() => {}), 300);
+    return () => clearTimeout(t);
+  }, [destQ]);
   const welcome = location.search.includes('welcome');
   const watches = useAsync(() => get('/watches'), []);
   const saved = useAsync(() => get('/deals/saved'), []);
@@ -31,17 +39,17 @@ export default function Settings() {
     for (const k of ['user_id']) delete body[k];
     try { await put('/prefs', body); await refreshMe(); setDirty(false); toast('Saved — Esplora is watching ✓'); } catch (e) { toast(e.message); }
   };
-  const locate = () => navigator.geolocation?.getCurrentPosition(async ({ coords }) => {
-    let city = p.city, country = p.country;
-    try { const j = await (await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${coords.latitude}&longitude=${coords.longitude}&localityLanguage=en`)).json(); city = j.city || j.locality || city; country = j.countryCode || country; } catch {}
-    setP((x) => ({ ...x, lat: +coords.latitude.toFixed(4), lon: +coords.longitude.toFixed(4), city, country })); setDirty(true); toast(`Location set: ${city}`);
-  }, () => toast('Location permission denied'));
+  const locate = async () => {
+    try { const r = await autoLocate(); setP(r.prefs); setKw(r.prefs.keywords.join(', ')); await refreshMe(); toast(`📍 ${r.prefs.city || 'Location'} · ${r.prefs.home_airport || 'no airport nearby'} · ${r.prefs.currency}`); }
+    catch (e) { toast(e.message); }
+  };
   const turnOnPush = async () => { try { await enablePush(); setPush(true); toast('Alerts on ✓'); refreshMe(); } catch (e) { toast(e.message); } };
   const support = pushSupport();
 
   return (<>
     <TopBar title="Settings" back="/" />
-    {welcome && <div className="hero"><h2>Welcome, {me.user.name.split(' ')[0]} 👋</h2><p>Set where you are and what you're into. Esplora checks prices in the background and pings you when something's really cheap.</p></div>}
+    {welcome && !p.city && <LocateHero onDone={() => location.replace('/settings')} />}
+    {welcome && p.city && <div className="hero"><h2>Welcome, {me.user.name.split(' ')[0]} 👋</h2><p>You're set up for {p.city}{p.home_airport ? ` with flights from ${p.home_airport}` : ''}. Pick your interests below, then turn on alerts.</p></div>}
 
     <Section title="🔔 Alerts on this phone">
       {push ? <div className="kv"><span>Push notifications</span><b style={{ color: 'var(--mint)' }}>On ✓</b></div>
@@ -60,13 +68,34 @@ export default function Settings() {
         <input className="input" placeholder={p.city ? `${p.city}${p.country ? ', ' + p.country : ''}` : 'Search your city'} value={cityQ} onChange={(e) => setCityQ(e.target.value)} />
         <button className="btn ghost" onClick={locate}>📍</button>
       </div>
-      {cities.map((c) => <button key={c.id} className="kv" style={{ width: '100%' }} onClick={() => { setP((x) => ({ ...x, city: c.name, country: c.country_code, lat: c.latitude, lon: c.longitude })); setDirty(true); setCityQ(''); setCities([]); }}>
+      {cities.map((c) => <button key={c.id} className="kv" style={{ width: '100%' }} onClick={() => { setP((x) => ({ ...x, city: c.name, country: c.country_code, lat: c.latitude, lon: c.longitude, home_airport: x.city && x.city !== c.name ? '' : x.home_airport })); setDirty(true); setCityQ(''); setCities([]); }}>
         <span>{c.name}</span><span className="muted">{[c.admin1, c.country].filter(Boolean).join(', ')}</span></button>)}
       <Row label={`Local radius: ${p.radius_km} km`}><input type="range" min="5" max="300" step="5" value={p.radius_km} onChange={(e) => set('radius_km', +e.target.value)} /></Row>
       <div className="row2">
         <Row label="Home airport"><input className="input" maxLength={3} value={p.home_airport} onChange={(e) => set('home_airport', e.target.value.toUpperCase())} placeholder="YYZ" /></Row>
         <Row label="Currency"><select className="input" value={p.currency} onChange={(e) => set('currency', e.target.value)}>{['CAD', 'USD', 'EUR', 'GBP', 'AUD', 'MXN'].map((c) => <option key={c}>{c}</option>)}</select></Row>
       </div>
+    </Section>
+
+    <Section title="🌍 Places you want to go">
+      <div className="kv" style={{ alignItems: 'center' }}><span style={{ paddingRight: 10 }}><b>Travel deals anywhere</b><br /><span className="muted">Hotels and trips in popular destinations, not just your saved places.</span></span>
+        <Switch on={p.anywhere !== false} onChange={(v) => set('anywhere', v)} /></div>
+      <Row label="Add a city to watch (hotels, events and flights from your airport)">
+        <input className="input" placeholder="Lisbon, New York, Cancún…" value={destQ} onChange={(e) => setDestQ(e.target.value)} />
+      </Row>
+      {destResults.map((c) => <button key={c.id} className="kv" style={{ width: '100%' }} onClick={() => {
+        if ((p.destinations || []).some((d) => d.city === c.name && d.country === c.country_code)) return;
+        set('destinations', [...(p.destinations || []), { city: c.name, country: c.country_code, region: c.admin1 || '', lat: +c.latitude.toFixed(4), lon: +c.longitude.toFixed(4), radius_km: 50 }]);
+        setDestQ(''); setDestResults([]);
+      }}><span>＋ {c.name}</span><span className="muted">{[c.admin1, c.country].filter(Boolean).join(', ')}</span></button>)}
+      {(p.destinations || []).length === 0 && <p className="muted" style={{ marginBottom: 0 }}>No places yet. You’ll still see deals everywhere in the Deals tab.</p>}
+      {(p.destinations || []).map((d, i) => (
+        <div key={d.city + i} className="kv" style={{ alignItems: 'center', gap: 8 }}>
+          <span style={{ flex: 1 }}>📌 <b>{d.city}</b> <span className="muted">{d.region || d.country}</span></span>
+          <select className="input" style={{ width: 96, padding: '6px 8px' }} value={d.radius_km} onChange={(e) => set('destinations', p.destinations.map((x, j) => (j === i ? { ...x, radius_km: +e.target.value } : x)))}>
+            {[10, 25, 50, 100, 200].map((k) => <option key={k} value={k}>{k} km</option>)}</select>
+          <button className="muted" aria-label={`Remove ${d.city}`} onClick={() => set('destinations', p.destinations.filter((_, j) => j !== i))}>✕</button>
+        </div>))}
     </Section>
 
     <Section title="🗓️ When">

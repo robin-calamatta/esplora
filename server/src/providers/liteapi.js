@@ -10,7 +10,7 @@ export default {
   label: 'LiteAPI hotels',
   enabled: () => !!config.keys.liteapi,
   async fetch() {
-    const { places } = targets();
+    const { explore: places } = targets();
     const out = [];
     for (const p of places.filter((x) => x.city && x.country)) {
       const checkin = ymd(addDays(14)); const checkout = ymd(addDays(16));
@@ -33,7 +33,7 @@ export default {
           source: 'liteapi', external_id: `${h.id}-${checkin}`, price_key: `hotel:${h.id}`,
           category: 'hotel', title: h.name, subtitle: `${'★'.repeat(Math.round(h.stars || 0))} · ${p.city} · ${checkin} → ${checkout} · 2 nights`,
           image: h.main_photo || h.thumbnail, price: Number(total), original_price: suggested ? Number(suggested) : null,
-          currency: p.currency || 'CAD', city: p.city, lat: h.latitude, lon: h.longitude,
+          currency: p.currency || 'CAD', city: p.city, country: p.country, lat: h.latitude, lon: h.longitude,
           starts_at: checkin, ends_at: checkout, url: '', audience: [],
         });
       }

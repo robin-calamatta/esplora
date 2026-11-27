@@ -8,7 +8,7 @@ export default {
   label: 'SeatGeek',
   enabled: () => !!config.keys.seatgeek,
   async fetch() {
-    const { places } = targets();
+    const { explore: places } = targets();
     const out = [];
     for (const p of places.filter((x) => x.lat != null)) {
       const q = new URLSearchParams({
@@ -25,7 +25,7 @@ export default {
           title: e.short_title || e.title, subtitle: [e.venue?.name, e.venue?.city].filter(Boolean).join(' · '),
           url: e.url, image: e.performers?.[0]?.image,
           price: s.lowest_price, original_price: s.median_price || s.average_price || null, currency: 'USD',
-          city: e.venue?.city, lat: e.venue?.location?.lat, lon: e.venue?.location?.lon,
+          city: e.venue?.city, country: (e.venue?.country || p.country || '').slice(0, 2), lat: e.venue?.location?.lat, lon: e.venue?.location?.lon,
           starts_at: e.datetime_utc ? e.datetime_utc + 'Z' : null, genres,
           audience: audienceFrom(`${e.title} ${e.type}`),
           tags: s.listing_count && s.listing_count < 10 ? ['limited'] : [],

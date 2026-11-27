@@ -1,4 +1,6 @@
 import { db, J } from '../db.js';
+import { AIRPORTS } from '../airports.js';
+const airportCountry = Object.fromEntries(AIRPORTS.map((a) => [a.code, a.country]));
 
 const median = (a) => {
   if (!a.length) return null;
@@ -37,17 +39,17 @@ export function scoreDeal(d, baseline) {
 
 const upsert = db.prepare(`
 INSERT INTO deals (source, external_id, price_key, category, title, subtitle, url, image, price, currency, original_price,
-  baseline, discount_pct, score, is_free, is_sample, city, lat, lon, origin, destination, starts_at, ends_at,
+  baseline, discount_pct, score, is_free, is_sample, city, country, lat, lon, origin, destination, starts_at, ends_at,
   audience, genres, tags, posted_by, expires_at)
 VALUES (@source, @external_id, @price_key, @category, @title, @subtitle, @url, @image, @price, @currency, @original_price,
-  @baseline, @discount_pct, @score, @is_free, @is_sample, @city, @lat, @lon, @origin, @destination, @starts_at, @ends_at,
+  @baseline, @discount_pct, @score, @is_free, @is_sample, @city, @country, @lat, @lon, @origin, @destination, @starts_at, @ends_at,
   @audience, @genres, @tags, @posted_by, @expires_at)
 ON CONFLICT(source, external_id) DO UPDATE SET
   title=excluded.title, subtitle=excluded.subtitle, url=excluded.url, image=excluded.image,
   price=excluded.price, original_price=excluded.original_price, baseline=excluded.baseline,
   discount_pct=excluded.discount_pct, score=excluded.score, is_free=excluded.is_free,
   starts_at=excluded.starts_at, ends_at=excluded.ends_at, tags=excluded.tags, genres=excluded.genres,
-  expires_at=excluded.expires_at, city=excluded.city, lat=excluded.lat, lon=excluded.lon,
+  expires_at=excluded.expires_at, city=excluded.city, country=excluded.country, lat=excluded.lat, lon=excluded.lon,
   audience=excluded.audience, last_seen=datetime('now')
 RETURNING id`);
 
@@ -85,6 +87,7 @@ function normalize(d) {
     original_price: d.original_price ? Number(d.original_price) : null,
     is_free: d.is_free || price === 0, is_sample: !!d.is_sample,
     city: d.city || '', lat: d.lat ?? null, lon: d.lon ?? null,
+    country: String(d.country || (d.destination && airportCountry[String(d.destination).toUpperCase()]) || '').toUpperCase().slice(0, 2),
     origin: d.origin || null, destination: d.destination || null,
     starts_at: d.starts_at || null, ends_at: d.ends_at || null,
     audience: d.audience || [], genres: (d.genres || []).map((g) => String(g).toLowerCase()), tags: d.tags || [],

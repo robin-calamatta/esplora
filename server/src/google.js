@@ -48,6 +48,6 @@ export async function userFromGoogle(p) {
   const info = db.prepare(`INSERT INTO users(email, handle, name, password_hash, avatar_color, google_sub, has_password)
     VALUES(?,?,?,?,?,?,0)`).run(p.email, uniqueHandle(p.email.split('@')[0]), (p.name || p.given_name || p.email.split('@')[0]).slice(0, 60),
     randomHash, COLORS[Math.floor(Math.random() * COLORS.length)], p.sub);
-  db.prepare('INSERT INTO prefs(user_id) VALUES(?)').run(info.lastInsertRowid);
+  db.prepare('INSERT INTO prefs(user_id, radius_km, min_discount) VALUES(?, 100, 20)').run(info.lastInsertRowid);
   return { user: db.prepare('SELECT * FROM users WHERE id=?').get(info.lastInsertRowid), created: true };
 }

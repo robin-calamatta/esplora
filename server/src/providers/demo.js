@@ -75,7 +75,7 @@ export default {
       out.push({
         source: 'demo', is_sample: true, external_id: `local-${pi}-${i}`, price_key: `demo:local:${pi}-${i}`,
         category: cat, title: name, subtitle: `${p.city || 'Near you'}${cat === 'restaurant' ? ' · ongoing promo' : ''}`,
-        price, original_price: base || null, currency: p.currency || 'CAD', city: p.city || 'Toronto', lat, lon,
+        price, original_price: base || null, currency: p.currency || 'CAD', city: p.city || 'Toronto', country: p.country || 'CA', lat, lon,
         starts_at: cat === 'restaurant' ? null : ymd(addDays(2 + (i * 3) % 25)), genres, audience, url: '',
       });
     }));

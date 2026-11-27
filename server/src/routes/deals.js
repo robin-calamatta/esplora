@@ -14,28 +14,54 @@ r.use(requireAuth);
 
 const LIVE = `(expires_at IS NULL OR expires_at > datetime('now','-12 hours'))`;
 
+// Shared location filters: ?country=PT &city=Lisbon &near=1 (home) &at=lat,lon,km
+function locationFilter(req) {
+  const { country, city, near, at } = req.query;
+  let circle = null;
+  if (near === '1') {
+    const p = db.prepare('SELECT lat, lon, radius_km FROM prefs WHERE user_id=?').get(req.user.id);
+    if (p?.lat != null) circle = { lat: p.lat, lon: p.lon, km: p.radius_km };
+  } else if (at) {
+    const [lat, lon, kmR] = String(at).split(',').map(Number);
+    if (!Number.isNaN(lat) && !Number.isNaN(lon)) circle = { lat, lon, km: kmR || 50 };
+  }
+  const where = []; const args = [];
+  if (country) { where.push('UPPER(country)=?'); args.push(String(country).toUpperCase()); }
+  if (city) { where.push('(city LIKE ? OR title LIKE ? OR subtitle LIKE ?)'); args.push(`%${city}%`, `%${city}%`, `%${city}%`); }
+  return {
+    where, args,
+    keep: (d) => !circle || (d.lat != null && km(circle.lat, circle.lon, d.lat, d.lon) <= circle.km),
+    distance: (d) => (circle && d.lat != null ? Math.round(km(circle.lat, circle.lon, d.lat, d.lon)) : null),
+  };
+}
+
 r.get('/deals', (req, res) => {
-  const { category, q, sort = 'score', free, near, limit = 40, offset = 0, sample } = req.query;
-  const where = [LIVE]; const args = [];
+  const { category, q, sort = 'score', free, limit = 40, offset = 0, sample } = req.query;
+  const loc = locationFilter(req);
+  const where = [LIVE, ...loc.where]; const args = [...loc.args];
   if (category && category !== 'all') { where.push('category=?'); args.push(category); }
   if (free === '1') where.push('is_free=1');
   if (sample === '0') where.push('is_sample=0');
   if (q) { where.push('(title LIKE ? OR subtitle LIKE ? OR city LIKE ?)'); args.push(`%${q}%`, `%${q}%`, `%${q}%`); }
   const order = { score: 'score DESC, discount_pct DESC', price: 'price IS NULL, price ASC', new: 'first_seen DESC', soon: 'starts_at IS NULL, starts_at ASC' }[sort] || 'score DESC';
-  let rows = db.prepare(`SELECT * FROM deals WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT 400`).all(...args);
-  if (near === '1') {
-    const p = db.prepare('SELECT * FROM prefs WHERE user_id=?').get(req.user.id);
-    if (p?.lat != null) rows = rows.filter((d) => d.lat == null || km(p.lat, p.lon, d.lat, d.lon) <= p.radius_km)
-      .map((d) => ({ ...d, distance_km: d.lat != null ? Math.round(km(p.lat, p.lon, d.lat, d.lon)) : null }));
-  }
+  const rows = db.prepare(`SELECT * FROM deals WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT 600`).all(...args)
+    .filter(loc.keep).map((d) => ({ ...d, distance_km: loc.distance(d) }));
   res.json(rows.slice(+offset, +offset + Math.min(+limit, 100)).map((d) => dealOut(d, req.user.id)));
 });
 
-// Personalized: everything that matches this person's settings right now, best first
+// Countries and cities that currently have deals, for the location filter
+r.get('/deals/places', (req, res) => {
+  const countries = db.prepare(`SELECT UPPER(country) code, COUNT(*) n FROM deals WHERE ${LIVE} AND country!='' GROUP BY UPPER(country) ORDER BY n DESC`).all();
+  const cities = db.prepare(`SELECT city, UPPER(country) country, COUNT(*) n FROM deals WHERE ${LIVE} AND city!='' GROUP BY city, UPPER(country) ORDER BY n DESC LIMIT 60`).all();
+  res.json({ countries, cities, total: db.prepare(`SELECT COUNT(*) n FROM deals WHERE ${LIVE}`).get().n });
+});
+
+// Personalized: everything that matches this person's settings right now, best first (location filters apply on top)
 r.get('/deals/for-you', (req, res) => {
   const p = loadPrefs(db.prepare('SELECT * FROM prefs WHERE user_id=?').get(req.user.id));
   const watches = db.prepare('SELECT * FROM watches WHERE user_id=?').all(req.user.id);
-  const rows = db.prepare(`SELECT * FROM deals WHERE ${LIVE} ORDER BY score DESC LIMIT 800`).all();
+  const loc = locationFilter(req);
+  const rows = db.prepare(`SELECT * FROM deals WHERE ${[LIVE, ...loc.where].join(' AND ')} ORDER BY score DESC LIMIT 1000`).all(...loc.args).filter(loc.keep);
   const out = [];
   for (const d of rows) {
     const dd = dealOut(d, req.user.id);

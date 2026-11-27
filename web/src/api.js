@@ -78,3 +78,34 @@ export const CATS = [
 ];
 export const catIcon = (c) => CATS.find((x) => x.id === c)?.icon || '🏷️';
 export const GENRES = ['rock', 'pop', 'hip-hop', 'country', 'jazz', 'classical', 'electronic', 'indie', 'metal', 'r&b', 'latin', 'folk', 'comedy', 'theatre', 'hockey', 'basketball', 'soccer', 'family'];
+
+/** One-tap setup: phone location → city/country → server fills airport, currency, radius. */
+export function autoLocate() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) return reject(new Error('Location isn’t available on this device. Search your city instead.'));
+    navigator.geolocation.getCurrentPosition(async ({ coords }) => {
+      let city = '', country = '';
+      try {
+        const j = await (await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${coords.latitude}&longitude=${coords.longitude}&localityLanguage=en`)).json();
+        city = j.city || j.locality || ''; country = j.countryCode || '';
+      } catch { /* still works without the city name */ }
+      try { resolve(await post('/prefs/auto', { lat: coords.latitude, lon: coords.longitude, city, country })); } catch (e) { reject(e); }
+    }, () => reject(new Error('Location permission was denied. You can search your city instead.')), { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
+  });
+}
+
+// ---------- places ----------
+const regionNames = (() => { try { return new Intl.DisplayNames(['en'], { type: 'region' }); } catch { return null; } })();
+export const countryName = (code) => { try { return regionNames?.of(code) || code; } catch { return code; } };
+export const flag = (code) => (code && code.length === 2 ? String.fromCodePoint(...[...code.toUpperCase()].map((c) => 127397 + c.charCodeAt(0))) : '🌍');
+/** Turn a location filter into query params. */
+export const locParams = (f) => {
+  if (!f || f.type === 'anywhere') return '';
+  if (f.type === 'near') return '&near=1';
+  if (f.type === 'country') return `&country=${encodeURIComponent(f.code)}`;
+  if (f.type === 'city') return `&city=${encodeURIComponent(f.city)}${f.country ? `&country=${encodeURIComponent(f.country)}` : ''}`;
+  if (f.type === 'place') return `&at=${f.lat},${f.lon},${f.radius_km || 50}`;
+  return '';
+};
+export const locLabel = (f) => !f || f.type === 'anywhere' ? '🌍 Anywhere' : f.type === 'near' ? '📍 Near me'
+  : f.type === 'country' ? `${flag(f.code)} ${countryName(f.code)}` : f.type === 'city' ? `${flag(f.country)} ${f.city}` : `📌 ${f.city}`;

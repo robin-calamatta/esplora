@@ -62,6 +62,9 @@ export default function Auth({ onDone }) {
       <button type="button" className="btn ghost block" style={{ marginTop: 10 }} onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setErr(''); }}>
         {mode === 'login' ? 'New here? Create an account' : 'I already have an account'}
       </button>
+      <p className="muted" style={{ textAlign: 'center', marginTop: 18 }}>
+        By continuing you agree to the <a href="/terms.html">Terms</a> and <a href="/privacy.html">Privacy Policy</a>.
+      </p>
     </form>
   );
 }

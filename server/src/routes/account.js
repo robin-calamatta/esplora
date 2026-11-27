@@ -7,6 +7,8 @@ import { vapidPublicKey, notify, attachStream } from '../notify.js';
 import { wrap, parse, bad } from './helpers.js';
 import { config } from '../config.js';
 import { verifyGoogleCredential, userFromGoogle } from '../google.js';
+import { nearestAirport, currencyFor } from '../airports.js';
+import { kickSoon } from '../engine/scheduler.js';
 
 const r = Router();
 const COLORS = ['#ff6b4a', '#2fb5a3', '#6c63ff', '#f5a524', '#e8508f', '#2d9cdb', '#7bc96f'];
@@ -20,7 +22,7 @@ r.post('/auth/register', wrap(async (req, res) => {
   const hash = await bcrypt.hash(b.password, 11);
   const info = db.prepare('INSERT INTO users(email,handle,name,password_hash,avatar_color) VALUES(?,?,?,?,?)')
     .run(b.email, b.handle, b.name, hash, COLORS[Math.floor(Math.random() * COLORS.length)]);
-  db.prepare('INSERT INTO prefs(user_id) VALUES(?)').run(info.lastInsertRowid);
+  db.prepare('INSERT INTO prefs(user_id, radius_km, min_discount) VALUES(?, 100, 20)').run(info.lastInsertRowid);
   const user = db.prepare('SELECT * FROM users WHERE id=?').get(info.lastInsertRowid);
   res.json({ token: sign(user), user: publicUser(user) });
 }));
@@ -103,6 +105,9 @@ r.put('/prefs', (req, res) => {
     max_prices: z.record(z.number().nonnegative()).optional(), notify_free: z.boolean().optional(),
     push_per_hour: z.number().int().min(0).max(30).optional(),
     quiet_start: z.number().int().min(0).max(23).nullable().optional(), quiet_end: z.number().int().min(0).max(23).nullable().optional(),
+    destinations: z.array(z.object({ city: z.string().max(80), country: z.string().max(2).optional(), region: z.string().max(80).optional(),
+      lat: z.number(), lon: z.number(), radius_km: z.number().int().min(5).max(500).default(50) })).max(15).optional(),
+    anywhere: z.boolean().optional(),
   }), req.body, res); if (!b) return;
   const cols = Object.keys(b);
   if (cols.length) {
@@ -110,12 +115,40 @@ r.put('/prefs', (req, res) => {
       : typeof b[c] === 'boolean' ? Number(b[c]) : c === 'home_airport' || c === 'country' || c === 'currency' ? b[c]?.toUpperCase() : b[c]));
     db.prepare(`UPDATE prefs SET ${cols.map((c) => `${c}=?`).join(',')} WHERE user_id=?`).run(...vals, req.user.id);
   }
+  fillLocationDefaults(req.user.id, { airport: true });
+  if (cols.some((c) => ['lat', 'lon', 'city', 'home_airport', 'radius_km', 'destinations', 'anywhere'].includes(c))) kickSoon();
   res.json({ prefs: prefsOut(db.prepare('SELECT * FROM prefs WHERE user_id=?').get(req.user.id)) });
+});
+
+/** Fill sensible defaults from the saved location: nearest airport (if none set) and optionally currency. */
+function fillLocationDefaults(uid, { airport = true, currency = false } = {}) {
+  const p = db.prepare('SELECT * FROM prefs WHERE user_id=?').get(uid);
+  if (!p || p.lat == null) return p;
+  if (airport && !p.home_airport) {
+    const a = nearestAirport(p.lat, p.lon);
+    if (a) db.prepare('UPDATE prefs SET home_airport=? WHERE user_id=?').run(a.code, uid);
+  }
+  if (currency) { const c = currencyFor(p.country); if (c) db.prepare('UPDATE prefs SET currency=? WHERE user_id=?').run(c, uid); }
+  return db.prepare('SELECT * FROM prefs WHERE user_id=?').get(uid);
+}
+
+// One-tap setup from the phone's location: city, country, position, nearest airport, currency, 100 km radius
+r.post('/prefs/auto', (req, res) => {
+  const b = parse(z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180),
+    city: z.string().max(80).optional(), country: z.string().max(2).optional() }), req.body, res); if (!b) return;
+  const cur = db.prepare('SELECT radius_km FROM prefs WHERE user_id=?').get(req.user.id);
+  db.prepare(`UPDATE prefs SET lat=?, lon=?, city=COALESCE(NULLIF(?, ''), city), country=COALESCE(NULLIF(?, ''), country),
+    home_airport='', radius_km=? WHERE user_id=?`)
+    .run(+b.lat.toFixed(4), +b.lon.toFixed(4), b.city || '', (b.country || '').toUpperCase(), Math.max(cur?.radius_km || 0, 100), req.user.id);
+  const p = fillLocationDefaults(req.user.id, { airport: true, currency: true });
+  const a = nearestAirport(p.lat, p.lon);
+  kickSoon();
+  res.json({ prefs: prefsOut(p), airport_km: a?.km ?? null });
 });
 
 function prefsOut(p) {
   return p && { ...p, categories: J.parse(p.categories, []), genres: J.parse(p.genres, []), keywords: J.parse(p.keywords, []),
-    max_prices: J.parse(p.max_prices, {}), notify_free: !!p.notify_free };
+    max_prices: J.parse(p.max_prices, {}), notify_free: !!p.notify_free, destinations: J.parse(p.destinations, []), anywhere: !!p.anywhere };
 }
 
 // ---- watches (specific routes or keywords) ----

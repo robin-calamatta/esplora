@@ -38,6 +38,19 @@ export async function runProvider(p) {
 
 export const runAll = () => Promise.all(providers.map(runProvider));
 
+// When someone sets a new location, fetch for it soon instead of waiting for the next scheduled run.
+// Throttled globally so it can't burn through API quotas.
+let lastKick = 0, kickTimer = null;
+export function kickSoon() {
+  if (!config.engineEnabled || kickTimer) return;
+  const wait = Math.max(5000, lastKick + 10 * 60_000 - Date.now());
+  kickTimer = setTimeout(() => {
+    kickTimer = null; lastKick = Date.now();
+    providers.filter((p) => p.name !== 'rss').forEach((p) => runProvider(p));
+  }, wait);
+  kickTimer.unref?.();
+}
+
 export function startScheduler() {
   if (!config.engineEnabled) return console.log('[engine] disabled (ENGINE_ENABLED=false)');
   for (const p of providers) {

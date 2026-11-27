@@ -15,6 +15,7 @@ export function loadPrefs(row) {
     ...row,
     categories: J.parse(row.categories, []), genres: J.parse(row.genres, []).map((g) => g.toLowerCase()),
     keywords: J.parse(row.keywords, []).map((k) => k.toLowerCase()), max_prices: J.parse(row.max_prices, {}),
+    destinations: J.parse(row.destinations, []), anywhere: row.anywhere == null ? true : !!row.anywhere,
   };
 }
 
@@ -36,12 +37,17 @@ export function matchReason(deal, p, watches = []) {
   const cat = deal.is_free && deal.category !== 'free' ? ['free', deal.category] : [deal.category];
   if (!cat.some((c) => p.categories.includes(c))) return null;
 
-  // Location: local things must be near you; flights must leave from your airport
+  // Location: local things (events, food, free) must be near home or one of your saved places.
+  // Hotels too, unless "travel deals anywhere" is on. Flights must leave from your airport.
+  const places = [{ lat: p.lat, lon: p.lon, city: p.city, radius_km: p.radius_km }, ...(p.destinations || [])];
+  const nearAPlace = () => places.some((pl) => (pl.lat != null && deal.lat != null)
+    ? km(pl.lat, pl.lon, deal.lat, deal.lon) <= (pl.radius_km || 50)
+    : !!(pl.city && deal.city && deal.city.toLowerCase().includes(pl.city.toLowerCase())));
   if (LOCAL.has(deal.category) || deal.is_free) {
     if (deal.lat == null && !deal.city) return null; // unknown location: don't spam everyone
-    if (p.lat != null && deal.lat != null && km(p.lat, p.lon, deal.lat, deal.lon) > p.radius_km) return null;
-    if (p.lat == null && p.city && deal.city && !deal.city.toLowerCase().includes(p.city.toLowerCase())) return null;
+    if (!nearAPlace()) return null;
   }
+  if (deal.category === 'hotel' && !p.anywhere && (deal.lat != null || deal.city) && !nearAPlace()) return null;
   if (deal.category === 'flight' && p.home_airport && deal.origin && deal.origin !== p.home_airport.toUpperCase()) return null;
   if (!inWindow(deal, p.date_from, p.date_to)) return null;
   if (p.audience !== 'any' && deal.audience?.length && !deal.audience.includes(p.audience)) return null;

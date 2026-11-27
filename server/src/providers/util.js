@@ -1,22 +1,47 @@
 import { db, J } from '../db.js';
+import { nearestAirport, POPULAR_PLACES } from '../airports.js';
 
-/** Distinct places/airports/genres people care about, so each provider only queries what's needed. */
+/**
+ * What the providers should search, merged across all users so each place is fetched once:
+ *  places      — home cities + "places I want to go" (events, local deals)
+ *  explore     — places + popular destinations when anyone has "travel deals anywhere" on (hotels, events)
+ *  airports    — home airports (cheapest-anywhere fares)
+ *  routes      — home airport → destination airport pairs (fares to the places people want to go)
+ */
 export function targets() {
   const rows = db.prepare('SELECT * FROM prefs').all();
-  const places = new Map(); const airports = new Map(); const genres = new Set();
-  for (const r of rows) {
-    if (r.lat != null && r.lon != null) {
-      const k = `${r.lat.toFixed(1)},${r.lon.toFixed(1)}`;
+  const places = new Map(); const airports = new Map(); const genres = new Set(); const routes = new Map();
+  let anyAnywhere = false;
+  const addPlace = (pl, currency) => {
+    if (pl.lat != null && pl.lon != null) {
+      const k = `${Number(pl.lat).toFixed(1)},${Number(pl.lon).toFixed(1)}`;
       const prev = places.get(k);
-      places.set(k, { lat: r.lat, lon: r.lon, city: r.city, country: r.country, currency: r.currency,
-        radius_km: Math.max(prev?.radius_km || 0, r.radius_km) });
-    } else if (r.city) {
-      places.set(r.city.toLowerCase(), { city: r.city, country: r.country, currency: r.currency, radius_km: r.radius_km });
+      places.set(k, { lat: Number(pl.lat), lon: Number(pl.lon), city: pl.city, country: pl.country, currency: currency || prev?.currency,
+        radius_km: Math.max(prev?.radius_km || 0, pl.radius_km || 50) });
+    } else if (pl.city) places.set(pl.city.toLowerCase(), { city: pl.city, country: pl.country, currency, radius_km: pl.radius_km || 50 });
+  };
+  for (const r of rows) {
+    addPlace(r, r.currency);
+    const dests = J.parse(r.destinations, []);
+    dests.forEach((d) => addPlace(d, r.currency));
+    if (r.anywhere) anyAnywhere = true;
+    if (r.home_airport) {
+      const code = r.home_airport.toUpperCase();
+      airports.set(code, { code, currency: r.currency, date_from: r.date_from, date_to: r.date_to });
+      for (const d of dests) {
+        const a = nearestAirport(d.lat, d.lon);
+        if (a && a.code !== code) routes.set(`${code}-${a.code}`, { origin: code, destination: a.code, currency: r.currency, date_from: r.date_from });
+      }
     }
-    if (r.home_airport) airports.set(r.home_airport.toUpperCase(), { code: r.home_airport.toUpperCase(), currency: r.currency, date_from: r.date_from, date_to: r.date_to });
     J.parse(r.genres, []).forEach((g) => genres.add(g.toLowerCase()));
   }
-  return { places: [...places.values()].slice(0, 40), airports: [...airports.values()].slice(0, 25), genres: [...genres] };
+  const placeList = [...places.values()];
+  const explore = [...placeList];
+  if (anyAnywhere) for (const p of POPULAR_PLACES) {
+    if (!placeList.some((x) => x.lat != null && Math.abs(x.lat - p.lat) < 0.3 && Math.abs(x.lon - p.lon) < 0.3)) explore.push({ ...p, currency: placeList[0]?.currency || 'CAD', radius_km: 30 });
+  }
+  return { places: placeList.slice(0, 60), explore: explore.slice(0, 40), airports: [...airports.values()].slice(0, 25),
+    routes: [...routes.values()].slice(0, 30), genres: [...genres] };
 }
 
 export async function getJSON(url, opts = {}, timeoutMs = 15000) {
