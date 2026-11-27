@@ -1,6 +1,8 @@
 /* Esplora service worker: offline shell + push notifications */
-const VERSION = 'esplora-v1';
+const VERSION = 'esplora-__BUILD__'; // replaced with a unique build id on every deploy
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png'];
+
+self.addEventListener('message', (e) => { if (e.data === 'skipWaiting') self.skipWaiting(); });
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { get, post, del, ago, money, shortDate } from '../api.js';
-import { Avatar, DealCard, Empty, Skeleton, Sheet, useAsync, useToast, useRouter } from '../components.jsx';
+import { Avatar, DealCard, Empty, Skeleton, Sheet, useAsync, useToast, useRouter , useSticky } from '../components.jsx';
 import { TopBar, useApp } from '../App.jsx';
 
 export default function Feed({ initial = 'all' }) {
-  const [tab, setTab] = useState(initial);
+  const [tab, setTab] = useSticky('esplora_feed_tab', initial);
+  useEffect(() => { if (initial !== 'all') setTab(initial); }, [initial]); // a link to a specific tab wins
   return (<>
     <TopBar title="Feed" />
     <div className="seg">{[['all', 'Everything'], ['claimed', 'Grabbed'], ['tickets', 'Tickets'], ['groups', 'Groups']].map(([id, l]) =>

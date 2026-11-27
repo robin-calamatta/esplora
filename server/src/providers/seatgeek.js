@@ -7,8 +7,8 @@ export default {
   name: 'seatgeek',
   label: 'SeatGeek',
   enabled: () => !!config.keys.seatgeek,
-  async fetch() {
-    const { explore: places } = targets();
+  async fetch(opts = {}) {
+    const places = opts.places || targets().explore;
     const out = [];
     for (const p of places.filter((x) => x.lat != null)) {
       const q = new URLSearchParams({
@@ -30,6 +30,8 @@ export default {
           starts_at: e.datetime_utc ? e.datetime_utc + 'Z' : null, genres,
           audience: audienceFrom(`${e.title} ${e.type}`),
           tags: s.listing_count && s.listing_count < 10 ? ['limited'] : [],
+          meta: { venue: e.venue?.name || null, address: [e.venue?.address, e.venue?.extended_address].filter(Boolean).join(', ') || null,
+            local_time: e.datetime_local || null, kind: e.type ? e.type.replace(/_/g, ' ') : null, listings: s.listing_count ?? null },
         });
       }
       await sleep(300);

@@ -1,13 +1,14 @@
 import { useState, useEffect } from 'react';
 import { get, post, del, ago } from '../api.js';
-import { Avatar, Empty, Skeleton, useAsync, useRouter, useToast } from '../components.jsx';
+import { Avatar, Empty, Skeleton, useAsync, useRouter, useToast , useSticky } from '../components.jsx';
 import { TopBar, useApp } from '../App.jsx';
 
 const ICON = { deal: '🔥', deal_drop: '⬇️', deal_group: '👥', friend_request: '👋', friend_accepted: '🤝', group_invite: '✉️', group_join: '👥', group_share: '📣',
   message: '💬', comment: '💬', like: '♥', ticket: '🎟️', ticket_request: '🙋', ticket_given: '🎉', friend_claimed: '✅', test: '🔔' };
 
 export default function Inbox({ initial }) {
-  const [tab, setTab] = useState(initial); const { counts } = useApp();
+  const [tab, setTab] = useSticky('esplora_inbox_tab', initial); const { counts } = useApp();
+  useEffect(() => { if (initial !== 'alerts') setTab(initial); }, [initial]); // a link to a specific tab wins
   return (<>
     <TopBar title="Inbox" />
     <div className="seg">

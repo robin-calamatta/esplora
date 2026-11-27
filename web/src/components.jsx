@@ -31,30 +31,71 @@ export function Avatar({ user, size = 38 }) {
 }
 
 export function Sheet({ open, onClose, children }) {
-  useEffect(() => { document.body.style.overflow = open ? 'hidden' : ''; return () => { document.body.style.overflow = ''; }; }, [open]);
+  const ref = useRef(null); const drag = useRef(null); const [dy, setDy] = useState(0);
+  useEffect(() => { document.body.style.overflow = open ? 'hidden' : ''; if (open) setDy(0); return () => { document.body.style.overflow = ''; }; }, [open]);
   if (!open) return null;
+  // Swipe down to close: starts when the sheet is scrolled to the top (or from the handle)
+  const start = (e) => { const t = e.touches[0]; drag.current = { y: t.clientY, t: Date.now(), ok: ref.current.scrollTop <= 0 || e.target.closest?.('.grab') }; };
+  const move = (e) => {
+    if (!drag.current?.ok) return;
+    const d = e.touches[0].clientY - drag.current.y;
+    if (d > 0) setDy(d); else if (dy) setDy(0);
+  };
+  const end = () => {
+    if (!drag.current) return;
+    const speed = dy / Math.max(1, Date.now() - drag.current.t);
+    drag.current = null;
+    if (dy > 110 || speed > 0.6) onClose(); else setDy(0);
+  };
   return (<>
-    <div className="sheet-bg" onClick={onClose} />
-    <div className="sheet" role="dialog"><div className="grab" />{children}</div>
+    <div className="sheet-bg" onClick={onClose} style={{ opacity: Math.max(0.2, 1 - dy / 400) }} />
+    <div className="sheet" role="dialog" ref={ref} onTouchStart={start} onTouchMove={move} onTouchEnd={end}
+      style={{ transform: dy ? `translateY(${dy}px)` : undefined, transition: dy ? 'none' : 'transform .2s ease' }}>
+      <div className="grab" style={{ padding: '6px 0', margin: '-6px auto 6px', backgroundClip: 'content-box', height: 17 }} />
+      <button aria-label="Close" onClick={onClose} style={{ position: 'absolute', top: 10, right: 14, width: 32, height: 32, borderRadius: 16, background: 'var(--line)', fontSize: 15, color: 'var(--ink-2)' }}>✕</button>
+      {children}
+    </div>
   </>);
+}
+
+/** useState that survives refreshes (stored in localStorage) */
+export function useSticky(key, initial) {
+  const [v, setV] = useState(() => { try { const x = localStorage.getItem(key); return x == null ? initial : JSON.parse(x); } catch { return initial; } });
+  const set = useCallback((n) => setV((old) => { const val = typeof n === 'function' ? n(old) : n; try { localStorage.setItem(key, JSON.stringify(val)); } catch {} return val; }), [key]);
+  return [v, set];
 }
 
 export const Switch = ({ on, onChange }) => <button className={`switch ${on ? 'on' : ''}`} onClick={() => onChange(!on)} aria-pressed={on} />;
 
 export const Empty = ({ e = '🔍', children }) => <div className="empty"><span className="e">{e}</span>{children}</div>;
 
+/** Why there's no price: not on sale yet, nothing listed, cancelled… */
+export function priceNote(d) {
+  const m = d.meta || {};
+  const day = (x) => new Date(x).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' });
+  if (m.status === 'cancelled' || m.status === 'canceled') return 'Cancelled';
+  if (m.status === 'postponed') return 'Postponed';
+  if (m.status === 'rescheduled') return 'Rescheduled';
+  if (m.onsale_at && new Date(m.onsale_at) > new Date()) return `Tickets on sale ${day(m.onsale_at)}`;
+  if (m.status === 'offsale') return 'Tickets not on sale';
+  if (m.listings === 0) return 'No tickets listed yet';
+  return 'Price not available';
+}
+
 export function PriceTag({ d, big }) {
   if (d.is_free) return <span className="price" style={{ color: 'var(--mint)', fontSize: big ? 30 : undefined }}>FREE</span>;
-  if (d.price == null) return <span className="badge gray">See price</span>;
+  if (d.price == null) return <span className="badge gray" style={big ? { fontSize: 14, padding: '6px 10px' } : undefined}>{priceNote(d)}</span>;
   return (<>
+    {d.date_count > 1 && !big && <span className="muted" style={{ fontSize: 12, marginRight: -2 }}>from</span>}
     <span className="price" style={{ fontSize: big ? 32 : undefined }}>{money(d.price, d.currency)}</span>
     {d.baseline > d.price * 1.05 && <span className="was">{money(d.baseline, d.currency)}</span>}
   </>);
 }
 
 export function DealCard({ d, onOpen }) {
+  const open = () => onOpen?.(d);
   return (
-    <button className="card deal" onClick={() => onOpen?.(d)}>
+    <div className="card deal" role="button" tabIndex={0} onClick={open} onKeyDown={(e) => (e.key === 'Enter' ? open() : null)} style={{ cursor: 'pointer' }}>
       <div className="thumb" style={d.image ? { backgroundImage: `url(${d.image})` } : undefined}>{!d.image && catIcon(d.is_free ? 'free' : d.category)}</div>
       <div className="body">
         <div className="t">{d.title}</div>
@@ -63,12 +104,16 @@ export function DealCard({ d, onOpen }) {
         <div className="row">
           <PriceTag d={d} />
           {!d.is_free && d.discount_pct >= 15 && <span className="badge">−{d.discount_pct}%</span>}
+          {d.date_count > 1 && <span className="badge gold">📅 {d.date_count} dates</span>}
           {d.claimed_count > 0 && <span className="badge mint">{d.claimed_count} grabbed</span>}
           {d.source === 'community' && <span className="badge gold">Community</span>}
           {d.is_sample && <span className="badge gray">Sample</span>}
+          {d.link && <a className="badge" href={d.link} target="_blank" rel="noopener" onClick={(e) => e.stopPropagation()}
+            style={{ marginLeft: 'auto', background: d.link_is_search ? 'var(--line)' : 'var(--brand)', color: d.link_is_search ? 'var(--ink-2)' : '#fff', padding: '5px 9px' }}>
+            {d.link_is_search ? 'Search ↗' : 'Open deal ↗'}</a>}
         </div>
       </div>
-    </button>
+    </div>
   );
 }
 

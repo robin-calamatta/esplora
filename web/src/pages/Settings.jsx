@@ -51,7 +51,7 @@ export default function Settings() {
     {welcome && !p.city && <LocateHero onDone={() => location.replace('/settings')} />}
     {welcome && p.city && <div className="hero"><h2>Welcome, {me.user.name.split(' ')[0]} 👋</h2><p>You're set up for {p.city}{p.home_airport ? ` with flights from ${p.home_airport}` : ''}. Pick your interests below, then turn on alerts.</p></div>}
 
-    <Section title="🔔 Alerts on this phone">
+    <Section title="🔔 Alerts on this phone" note="Turn on to get a notification the moment a deal you care about drops.">
       {push ? <div className="kv"><span>Push notifications</span><b style={{ color: 'var(--mint)' }}>On ✓</b></div>
         : support.ok ? <button className="btn mint block" onClick={turnOnPush}>Turn on push alerts</button>
         : <p className="muted">{support.reason === 'ios-install' ? 'On iPhone: tap Share ↑ → “Add to Home Screen”, then open Esplora from your home screen to enable alerts.' : 'This browser can’t do push. Try Chrome on Android or Safari (installed to Home Screen) on iPhone.'}</p>}
@@ -63,24 +63,27 @@ export default function Settings() {
       </div>
     </Section>
 
-    <Section title="📍 Where">
+    <Section title="🏠 Where you live" note="Used for things you’d go to locally: events, food deals and free stuff near you. Travel deals (flights, hotels, cruises) are shown everywhere regardless.">
       <div style={{ display: 'flex', gap: 8 }}>
-        <input className="input" placeholder={p.city ? `${p.city}${p.country ? ', ' + p.country : ''}` : 'Search your city'} value={cityQ} onChange={(e) => setCityQ(e.target.value)} />
-        <button className="btn ghost" onClick={locate}>📍</button>
+        <input className="input" placeholder={p.city ? `${p.city}${p.country ? ', ' + p.country : ''}` : 'Search your city or town'} value={cityQ} onChange={(e) => setCityQ(e.target.value)} />
+        <button className="btn ghost" onClick={locate} title="Use my location">📍</button>
       </div>
       {cities.map((c) => <button key={c.id} className="kv" style={{ width: '100%' }} onClick={() => { setP((x) => ({ ...x, city: c.name, country: c.country_code, lat: c.latitude, lon: c.longitude, home_airport: x.city && x.city !== c.name ? '' : x.home_airport })); setDirty(true); setCityQ(''); setCities([]); }}>
         <span>{c.name}</span><span className="muted">{[c.admin1, c.country].filter(Boolean).join(', ')}</span></button>)}
-      <Row label={`Local radius: ${p.radius_km} km`}><input type="range" min="5" max="300" step="5" value={p.radius_km} onChange={(e) => set('radius_km', +e.target.value)} /></Row>
-      <div className="row2">
-        <Row label="Home airport"><input className="input" maxLength={3} value={p.home_airport} onChange={(e) => set('home_airport', e.target.value.toUpperCase())} placeholder="YYZ" /></Row>
-        <Row label="Currency"><select className="input" value={p.currency} onChange={(e) => set('currency', e.target.value)}>{['CAD', 'USD', 'EUR', 'GBP', 'AUD', 'MXN'].map((c) => <option key={c}>{c}</option>)}</select></Row>
-      </div>
+      {p.city && !cities.length && <p className="muted" style={{ margin: '8px 0 0' }}>Currently: <b>{p.city}{p.country ? `, ${p.country}` : ''}</b>. Search above to change it, or tap 📍.</p>}
+      <Row label={`How far you’ll travel for local stuff: ${p.radius_km} km`}><input type="range" min="5" max="300" step="5" value={p.radius_km} onChange={(e) => set('radius_km', +e.target.value)} /></Row>
+      <Row label="Currency for prices"><select className="input" value={p.currency} onChange={(e) => set('currency', e.target.value)}>{['CAD', 'USD', 'EUR', 'GBP', 'AUD', 'MXN'].map((c) => <option key={c}>{c}</option>)}</select></Row>
     </Section>
 
-    <Section title="🌍 Places you want to go">
-      <div className="kv" style={{ alignItems: 'center' }}><span style={{ paddingRight: 10 }}><b>Travel deals anywhere</b><br /><span className="muted">Hotels and trips in popular destinations, not just your saved places.</span></span>
+    <Section title="✈️ Flying from" note="The airport you’d fly out of. Esplora finds the cheapest flights from here (and big airports close by) to anywhere in the world.">
+      <Row label="Home airport code (3 letters)"><input className="input" maxLength={3} value={p.home_airport} onChange={(e) => set('home_airport', e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))} placeholder="e.g. YYZ for Toronto Pearson" /></Row>
+      <p className="muted" style={{ margin: '6px 0 0', fontSize: 13 }}>{p.home_airport ? `Searching flights from ${p.home_airport}${p.home_airport === 'YYZ' ? ', Hamilton (YHM) and Buffalo (BUF)' : ' and nearby airports'}.` : 'Not set yet. Tap 📍 above and it’s filled in for you, or type your airport code.'}</p>
+    </Section>
+
+    <Section title="🌍 Extra places to watch (optional)" note="You already see travel deals everywhere. Add a city here only if you want extra coverage there: its events, hotels and flights to it from your airport.">
+      <div className="kv" style={{ alignItems: 'center' }}><span style={{ paddingRight: 10 }}><b>Show travel deals everywhere</b><br /><span className="muted">Hotels and events in 40+ popular destinations worldwide. Leave this on.</span></span>
         <Switch on={p.anywhere !== false} onChange={(v) => set('anywhere', v)} /></div>
-      <Row label="Add a city to watch (hotels, events and flights from your airport)">
+      <Row label="Add a city">
         <input className="input" placeholder="Lisbon, New York, Cancún…" value={destQ} onChange={(e) => setDestQ(e.target.value)} />
       </Row>
       {destResults.map((c) => <button key={c.id} className="kv" style={{ width: '100%' }} onClick={() => {
@@ -88,7 +91,7 @@ export default function Settings() {
         set('destinations', [...(p.destinations || []), { city: c.name, country: c.country_code, region: c.admin1 || '', lat: +c.latitude.toFixed(4), lon: +c.longitude.toFixed(4), radius_km: 50 }]);
         setDestQ(''); setDestResults([]);
       }}><span>＋ {c.name}</span><span className="muted">{[c.admin1, c.country].filter(Boolean).join(', ')}</span></button>)}
-      {(p.destinations || []).length === 0 && <p className="muted" style={{ marginBottom: 0 }}>No places yet. You’ll still see deals everywhere in the Deals tab.</p>}
+      {(p.destinations || []).length === 0 && <p className="muted" style={{ marginBottom: 0 }}>None added, which is fine.</p>}
       {(p.destinations || []).map((d, i) => (
         <div key={d.city + i} className="kv" style={{ alignItems: 'center', gap: 8 }}>
           <span style={{ flex: 1 }}>📌 <b>{d.city}</b> <span className="muted">{d.region || d.country}</span></span>
@@ -98,15 +101,14 @@ export default function Settings() {
         </div>))}
     </Section>
 
-    <Section title="🗓️ When">
+    <Section title="🗓️ When you can travel (optional)" note="Only show trips and events in this window. Leave blank for any time.">
       <div className="row2">
         <Row label="From"><input className="input" type="date" value={p.date_from || ''} onChange={(e) => set('date_from', e.target.value || null)} /></Row>
         <Row label="To"><input className="input" type="date" value={p.date_to || ''} onChange={(e) => set('date_to', e.target.value || null)} /></Row>
       </div>
-      <p className="muted" style={{ margin: 0 }}>Leave blank for any time.</p>
     </Section>
 
-    <Section title="🎯 What & who">
+    <Section title="🎯 What you’re into" note="Shapes your “For you” list and which alerts you get.">
       <Row label="Who's going"><div className="chips wrap">{AUD.map(([k, l]) => <button key={k} className={`chip sm ${p.audience === k ? 'on' : ''}`} onClick={() => set('audience', k)}>{l}</button>)}</div></Row>
       <Row label="Alert me about"><div className="chips wrap">{CATS.filter((c) => c.id !== 'all').map((c) => <button key={c.id} className={`chip sm ${p.categories.includes(c.id) ? 'on' : ''}`} onClick={() => tog('categories', c.id)}>{c.icon} {c.label}</button>)}</div></Row>
       <Row label="Music & event genres you like">
@@ -117,7 +119,7 @@ export default function Settings() {
       <Row label="Events, artists, teams or places to watch (comma-separated)"><input className="input" value={kw} onChange={(e) => { setKw(e.target.value); setDirty(true); }} placeholder="Taylor Swift, Raptors, Lisbon, Disney" /></Row>
     </Section>
 
-    <Section title="💸 What counts as cheap">
+    <Section title="💸 When to alert me" note="You get a phone alert when something is at least this much below its normal price, or under a price you set.">
       <Row label={`At least ${p.min_discount}% below the normal price`}><input type="range" min="5" max="70" step="5" value={p.min_discount} onChange={(e) => set('min_discount', +e.target.value)} /></Row>
       <p className="muted" style={{ marginTop: 0 }}>…or under these prices (optional):</p>
       <div className="row2">{['flight', 'hotel', 'package', 'cruise', 'event', 'restaurant'].map((c) => (
@@ -127,7 +129,7 @@ export default function Settings() {
       <div className="kv"><span>Always tell me about free stuff nearby</span><Switch on={p.notify_free} onChange={(v) => set('notify_free', v)} /></div>
     </Section>
 
-    <Section title="👀 Specific watches" action={<button className="btn soft sm" onClick={() => setWatchOpen(true)}>＋ Add</button>}>
+    <Section title="👀 Watch something specific" note="Get alerted about one route or thing, e.g. YYZ → LIS under $600, or “Coldplay”." action={<button className="btn soft sm" onClick={() => setWatchOpen(true)}>＋ Add</button>}>
       {watches.data?.length === 0 && <p className="muted" style={{ margin: 0 }}>Watch a route (YYZ → LIS under $600) or a keyword (“Coldplay”).</p>}
       {watches.data?.map((w) => <div key={w.id} className="kv"><span>{w.kind === 'route' ? `✈️ ${w.origin} → ${w.destination || 'anywhere'}` : `🔎 “${w.keyword}”`}{w.max_price ? ` under $${w.max_price}` : ''}</span>
         <button className="muted" onClick={async () => { await del(`/watches/${w.id}`); watches.reload(); }}>Remove</button></div>)}
@@ -151,7 +153,8 @@ export default function Settings() {
         const v = prompt(hasPw ? 'Delete your account and everything in it? Enter your password to confirm.' : 'Delete your account and everything in it? Type DELETE to confirm.');
         if (!v) return;
         try { await api('/me', { method: 'DELETE', body: hasPw ? { password: v } : { confirm: v } }); auth.set(null); location.href = '/'; } catch (e) { toast(e.message); }
-      }}>Delete account</button></div>
+      }}>Delete account</button>
+      <p className="muted" style={{ textAlign: 'center', fontSize: 12 }}>Esplora version {window.__ESPLORA_BUILD__ || 'dev'} · updates install automatically</p></div>
 
     {dirty && <div style={{ position: 'fixed', left: 0, right: 0, bottom: 'calc(76px + env(safe-area-inset-bottom))', padding: '0 16px', zIndex: 25, maxWidth: 560, margin: '0 auto' }}>
       <button className="btn block" style={{ boxShadow: '0 8px 24px rgba(255,94,58,.4)' }} onClick={save}>Save changes</button></div>}
@@ -160,8 +163,9 @@ export default function Settings() {
 }
 
 const hours = () => Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{`${(h % 12) || 12}${h < 12 ? 'am' : 'pm'}`}</option>);
-const Section = ({ title, children, action }) => (<>
+const Section = ({ title, note, children, action }) => (<>
   <div className="section-h"><h2>{title}</h2>{action}</div>
+  {note && <p className="muted" style={{ margin: '-4px 16px 8px', fontSize: 13 }}>{note}</p>}
   <div className="card" style={{ margin: '0 16px', padding: 16 }}>{children}</div>
 </>);
 const Row = ({ label, children }) => <div className="field" style={{ marginTop: 12, marginBottom: 4 }}><label>{label}</label>{children}</div>;

@@ -7,8 +7,8 @@ export default {
   name: 'ticketmaster',
   label: 'Ticketmaster',
   enabled: () => !!config.keys.ticketmaster,
-  async fetch() {
-    const { explore: places } = targets();
+  async fetch(opts = {}) {
+    const places = opts.places || targets().explore;
     const out = [];
     for (const p of places) {
       const q = new URLSearchParams({ apikey: config.keys.ticketmaster, size: '100', sort: 'date,asc' });
@@ -31,6 +31,10 @@ export default {
           starts_at: e.dates?.start?.dateTime || e.dates?.start?.localDate, genres,
           audience: family ? ['family'] : audienceFrom(e.name),
           tags: e.dates?.status?.code === 'onsale' ? ['onsale'] : [],
+          meta: { venue: venue?.name || null, address: [venue?.address?.line1, venue?.city?.name].filter(Boolean).join(', ') || null,
+            local_time: e.dates?.start?.localDate ? `${e.dates.start.localDate}T${e.dates.start.localTime || '00:00:00'}` : null, kind: genres[0] || null,
+            price_max: pr?.max ?? null, status: e.dates?.status?.code || null,
+            onsale_at: e.sales?.public?.startDateTime || null, presale_at: e.sales?.presales?.[0]?.startDateTime || null },
         });
       }
       await sleep(250);

@@ -1,4 +1,5 @@
 import { db, J } from '../db.js';
+import { airportLabel, cityOf } from '../airports.js';
 
 export const areFriends = (a, b) => !!db.prepare(`SELECT 1 FROM friendships WHERE status='accepted' AND
   ((requester_id=? AND addressee_id=?) OR (requester_id=? AND addressee_id=?))`).get(a, b, b, a);
@@ -54,6 +55,9 @@ export function dealOut(d, uid) {
   if (!d) return null;
   return {
     ...d, ...bookingLink(d), audience: J.parse(d.audience, []), genres: J.parse(d.genres, []), tags: J.parse(d.tags, []),
+    meta: J.parse(d.meta, {}),
+    ...(d.origin ? { origin_city: cityOf(d.origin), origin_label: airportLabel(d.origin) } : {}),
+    ...(d.destination ? { destination_city: cityOf(d.destination), destination_label: airportLabel(d.destination) } : {}),
     is_free: !!d.is_free, is_sample: !!d.is_sample,
     claimed_count: db.prepare(`SELECT COUNT(*) c FROM posts WHERE deal_id=? AND type='claimed'`).get(d.id).c,
     saved: uid ? !!db.prepare('SELECT 1 FROM saved_deals WHERE user_id=? AND deal_id=?').get(uid, d.id) : false,

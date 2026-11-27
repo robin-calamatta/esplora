@@ -9,8 +9,8 @@ export default {
   name: 'liteapi',
   label: 'LiteAPI hotels',
   enabled: () => !!config.keys.liteapi,
-  async fetch() {
-    const { explore: places } = targets();
+  async fetch(opts = {}) {
+    const places = opts.places || targets().explore;
     const out = [];
     for (const p of places.filter((x) => x.city && x.country)) {
       const checkin = ymd(addDays(14)); const checkout = ymd(addDays(16));
@@ -31,10 +31,12 @@ export default {
         if (!total) continue;
         out.push({
           source: 'liteapi', external_id: `${h.id}-${checkin}`, price_key: `hotel:${h.id}`,
-          category: 'hotel', title: h.name, subtitle: `${'★'.repeat(Math.round(h.stars || 0))} · ${p.city} · ${checkin} → ${checkout} · 2 nights`,
+          category: 'hotel', title: h.name, subtitle: [h.stars ? `${'★'.repeat(Math.round(h.stars))}` : '', p.city, `${new Date(checkin + 'T12:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })} · 2 nights`].filter(Boolean).join(' · '),
           image: h.main_photo || h.thumbnail, price: Number(total), original_price: suggested ? Number(suggested) : null,
           currency: p.currency || 'CAD', city: p.city, country: p.country, lat: h.latitude, lon: h.longitude,
           starts_at: checkin, ends_at: checkout, url: '', audience: [],
+          meta: { stars: h.stars || null, rating: h.rating || null, address: h.address || null, nights: 2, guests: 2, board: rate?.boardName || null,
+            refundable: rate?.cancellationPolicies?.refundableTag ? rate.cancellationPolicies.refundableTag === 'RFN' : null },
         });
       }
       await sleep(500);

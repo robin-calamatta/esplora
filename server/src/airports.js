@@ -89,3 +89,62 @@ export function nearbyAirports(code, km = 130) {
   return AIRPORTS.filter((x) => x.code !== code).map((x) => ({ code: x.code, d: distanceKm(a.lat, a.lon, x.lat, x.lon) }))
     .filter((x) => x.d <= km).sort((x, y) => x.d - y.d).map((x) => x.code);
 }
+
+export const AIRPORT_BY_CODE = Object.fromEntries(AIRPORTS.map((a) => [a.code, a]));
+/** Major airports within km of a point (nearest first). */
+export function airportsNear(lat, lon, km = 150) {
+  return AIRPORTS.map((a) => ({ ...a, km: distanceKm(lat, lon, a.lat, a.lon) })).filter((a) => a.km <= km).sort((x, y) => x.km - y.km);
+}
+
+// Airport → city / airport name, so people see "Toronto (Pearson)" instead of "YYZ"
+const NAMES = `YYZ|Toronto|Pearson;YUL|Montreal|Trudeau;YVR|Vancouver|Vancouver Intl;YYC|Calgary|Calgary Intl;YEG|Edmonton|Edmonton Intl
+YOW|Ottawa|Macdonald-Cartier;YWG|Winnipeg|Richardson;YHZ|Halifax|Stanfield;YQB|Quebec City|Jean Lesage;YYJ|Victoria|Victoria Intl
+YXE|Saskatoon|Saskatoon Intl;YQR|Regina|Regina Intl;YLW|Kelowna|Kelowna Intl;YXU|London, ON|London Intl;YHM|Hamilton|Munro
+YYT|St. John's|St. John's Intl;YQM|Moncton|Moncton Intl;YFC|Fredericton|Fredericton Intl;YQT|Thunder Bay|Thunder Bay Intl;YSB|Sudbury|Greater Sudbury
+ATL|Atlanta|Hartsfield-Jackson;LAX|Los Angeles|LAX;ORD|Chicago|O'Hare;DFW|Dallas|Dallas/Fort Worth;DEN|Denver|Denver Intl
+JFK|New York|JFK;EWR|New York|Newark;LGA|New York|LaGuardia;SFO|San Francisco|SFO;SEA|Seattle|Sea-Tac
+LAS|Las Vegas|Harry Reid;MCO|Orlando|Orlando Intl;MIA|Miami|Miami Intl;FLL|Fort Lauderdale|Fort Lauderdale-Hollywood;CLT|Charlotte|Charlotte Douglas
+PHX|Phoenix|Sky Harbor;IAH|Houston|Bush Intercontinental;BOS|Boston|Logan;MSP|Minneapolis|MSP;DTW|Detroit|Detroit Metro
+PHL|Philadelphia|Philadelphia Intl;BWI|Baltimore|BWI;IAD|Washington, DC|Dulles;DCA|Washington, DC|Reagan National;SAN|San Diego|San Diego Intl
+TPA|Tampa|Tampa Intl;PDX|Portland|Portland Intl;SLC|Salt Lake City|Salt Lake City Intl;BNA|Nashville|Nashville Intl;AUS|Austin|Austin-Bergstrom
+STL|St. Louis|Lambert;CLE|Cleveland|Hopkins;PIT|Pittsburgh|Pittsburgh Intl;BUF|Buffalo|Buffalo Niagara;MSY|New Orleans|Louis Armstrong
+RDU|Raleigh-Durham|RDU;CMH|Columbus|John Glenn;IND|Indianapolis|Indianapolis Intl;MCI|Kansas City|Kansas City Intl;HNL|Honolulu|Daniel K. Inouye
+ANC|Anchorage|Ted Stevens;SJC|San Jose|Mineta;SMF|Sacramento|Sacramento Intl;OAK|Oakland|Oakland Intl;MKE|Milwaukee|Mitchell
+MEX|Mexico City|Benito Juárez;CUN|Cancún|Cancún Intl;GDL|Guadalajara|Guadalajara Intl;MTY|Monterrey|Monterrey Intl;PVR|Puerto Vallarta|Gustavo Díaz Ordaz
+LHR|London|Heathrow;LGW|London|Gatwick;MAN|Manchester|Manchester;EDI|Edinburgh|Edinburgh;BHX|Birmingham|Birmingham
+DUB|Dublin|Dublin;CDG|Paris|Charles de Gaulle;ORY|Paris|Orly;NCE|Nice|Côte d'Azur;LYS|Lyon|Saint-Exupéry
+AMS|Amsterdam|Schiphol;FRA|Frankfurt|Frankfurt;MUC|Munich|Munich;BER|Berlin|Brandenburg;DUS|Düsseldorf|Düsseldorf
+HAM|Hamburg|Hamburg;MAD|Madrid|Barajas;BCN|Barcelona|El Prat;PMI|Palma de Mallorca|Palma;AGP|Málaga|Málaga
+LIS|Lisbon|Humberto Delgado;OPO|Porto|Francisco Sá Carneiro;FCO|Rome|Fiumicino;MXP|Milan|Malpensa;VCE|Venice|Marco Polo
+ZRH|Zurich|Zurich;GVA|Geneva|Geneva;VIE|Vienna|Vienna;BRU|Brussels|Brussels;CPH|Copenhagen|Kastrup
+ARN|Stockholm|Arlanda;OSL|Oslo|Gardermoen;HEL|Helsinki|Helsinki-Vantaa;WAW|Warsaw|Chopin;PRG|Prague|Václav Havel
+BUD|Budapest|Ferenc Liszt;ATH|Athens|Athens Intl;IST|Istanbul|Istanbul;KEF|Reykjavík|Keflavík
+SYD|Sydney|Kingsford Smith;MEL|Melbourne|Tullamarine;BNE|Brisbane|Brisbane;PER|Perth|Perth;AKL|Auckland|Auckland
+NRT|Tokyo|Narita;HND|Tokyo|Haneda;KIX|Osaka|Kansai;ICN|Seoul|Incheon;HKG|Hong Kong|Hong Kong Intl
+SIN|Singapore|Changi;BKK|Bangkok|Suvarnabhumi;DXB|Dubai|Dubai Intl;DOH|Doha|Hamad;DEL|Delhi|Indira Gandhi
+BOM|Mumbai|Chhatrapati Shivaji;GRU|São Paulo|Guarulhos;EZE|Buenos Aires|Ezeiza;BOG|Bogotá|El Dorado;LIM|Lima|Jorge Chávez
+SCL|Santiago|Arturo Merino Benítez;PTY|Panama City|Tocumen;SJO|San José, Costa Rica|Juan Santamaría;PUJ|Punta Cana|Punta Cana Intl;MBJ|Montego Bay|Sangster
+JNB|Johannesburg|O.R. Tambo;CPT|Cape Town|Cape Town Intl;CAI|Cairo|Cairo Intl;CMN|Casablanca|Mohammed V`;
+const EXTRA_CITIES = { YTO: 'Toronto', NYC: 'New York', LON: 'London', PAR: 'Paris', MIL: 'Milan', ROM: 'Rome', TYO: 'Tokyo', CHI: 'Chicago', WAS: 'Washington, DC', YMQ: 'Montreal',
+  SDQ: 'Santo Domingo', POP: 'Puerto Plata', VRA: 'Varadero', HAV: 'Havana', SJD: 'Los Cabos', NAS: 'Nassau', SJU: 'San Juan', AUA: 'Aruba', BGI: 'Barbados', UVF: 'St. Lucia',
+  MZT: 'Mazatlán', HUX: 'Huatulco', LIR: 'Liberia, Costa Rica', RTB: 'Roatán', BZE: 'Belize City', SXM: 'St. Maarten', CUR: 'Curaçao', ANU: 'Antigua', GCM: 'Grand Cayman', KIN: 'Kingston',
+  FAO: 'Faro', PDL: 'Ponta Delgada', OPO: 'Porto', SNN: 'Shannon', GLA: 'Glasgow', TFS: 'Tenerife', LPA: 'Gran Canaria', SPU: 'Split', DBV: 'Dubrovnik', NAP: 'Naples' };
+export const AIRPORT_INFO = Object.fromEntries(NAMES.trim().split(/[;\n]/).map((x) => x.trim()).filter(Boolean).map((x) => {
+  const [code, city, airport] = x.split('|'); return [code, { city, airport }];
+}));
+/** "Toronto" for YYZ; falls back to the code if unknown. */
+export const cityOf = (code) => AIRPORT_INFO[code]?.city || EXTRA_CITIES[code] || code;
+/** "Toronto (YYZ · Pearson)" */
+export const airportLabel = (code) => {
+  const i = AIRPORT_INFO[code];
+  return i ? `${i.city} (${code}${i.airport && i.airport !== i.city ? ` · ${i.airport}` : ''})` : EXTRA_CITIES[code] ? `${EXTRA_CITIES[code]} (${code})` : code;
+};
+
+const AIRLINES = { AC: 'Air Canada', WS: 'WestJet', F8: 'Flair Airlines', PD: 'Porter Airlines', TS: 'Air Transat', WG: 'Sunwing', '4N': 'Air North', AA: 'American Airlines',
+  DL: 'Delta', UA: 'United', B6: 'JetBlue', NK: 'Spirit', F9: 'Frontier', WN: 'Southwest', AS: 'Alaska Airlines', G4: 'Allegiant', SY: 'Sun Country', BA: 'British Airways',
+  VS: 'Virgin Atlantic', AF: 'Air France', KL: 'KLM', LH: 'Lufthansa', LX: 'Swiss', OS: 'Austrian', SN: 'Brussels Airlines', IB: 'Iberia', UX: 'Air Europa', VY: 'Vueling',
+  TP: 'TAP Air Portugal', EI: 'Aer Lingus', FI: 'Icelandair', AZ: 'ITA Airways', TK: 'Turkish Airlines', EK: 'Emirates', QR: 'Qatar Airways', EY: 'Etihad', AM: 'Aeroméxico',
+  Y4: 'Volaris', VB: 'Viva Aerobus', CM: 'Copa Airlines', LA: 'LATAM', AV: 'Avianca', NH: 'ANA', JL: 'Japan Airlines', CX: 'Cathay Pacific', SQ: 'Singapore Airlines',
+  QF: 'Qantas', NZ: 'Air New Zealand', KE: 'Korean Air', OZ: 'Asiana', AI: 'Air India', U2: 'easyJet', FR: 'Ryanair', W6: 'Wizz Air', DY: 'Norwegian', SK: 'SAS',
+  AY: 'Finnair', LO: 'LOT', A3: 'Aegean', HA: 'Hawaiian Airlines', BW: 'Caribbean Airlines', '2D': 'Dynamic' };
+export const airlineName = (code) => AIRLINES[code] || code || '';

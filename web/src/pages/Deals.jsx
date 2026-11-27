@@ -1,13 +1,13 @@
 import { useState, useEffect, useRef } from 'react';
 import { get, post, CATS, pushSupport, pushEnabled, enablePush, money, autoLocate, locParams, locLabel, flag, countryName } from '../api.js';
-import { DealCard, Skeleton, Empty, useAsync, useRouter, useToast, Sheet, LoadBar } from '../components.jsx';
+import { DealCard, Skeleton, Empty, useAsync, useRouter, useToast, Sheet, LoadBar, useSticky } from '../components.jsx';
 import { TopBar, useApp } from '../App.jsx';
 
-const SORTS = [['foryou', 'For you'], ['score', 'Biggest drops'], ['price', 'Cheapest'], ['soon', 'Soonest'], ['new', 'Newest']];
+const SORTS = [['foryou', '✨ Best for you'], ['score', '📉 Biggest price drops'], ['price', '💲 Lowest price'], ['soon', '📅 Soonest'], ['new', '🆕 Just found']];
 
 export default function Deals({ mode }) {
   const { me, openDeal, live } = useApp(); const { go } = useRouter();
-  const [cat, setCat] = useState('all'); const [sort, setSort] = useState('foryou'); const [q, setQ] = useState('');
+  const [cat, setCat] = useSticky('esplora_cat', 'all'); const [sort, setSort] = useSticky('esplora_sort', 'foryou'); const [q, setQ] = useState('');
   const [posting, setPosting] = useState(false);
   const free = mode === 'free';
   const p = me.prefs;
@@ -15,7 +15,14 @@ export default function Deals({ mode }) {
   const [loc, setLocState] = useState(() => { try { return JSON.parse(localStorage.getItem(storeKey)) || { type: 'anywhere' }; } catch { return { type: 'anywhere' }; } });
   const setLoc = (f) => { setLocState(f); try { localStorage.setItem(storeKey, JSON.stringify(f)); } catch {} };
   const [picking, setPicking] = useState(false);
-  const lp = locParams(loc);
+  const [trip, setTripState] = useState(() => { try { return JSON.parse(localStorage.getItem('esplora_trip')) || null; } catch { return null; } });
+  const tripNow = trip || { from: p.home_airport ? { code: p.home_airport } : null, to: { kind: 'anywhere' } };
+  const setTrip = (t) => { setTripState(t); try { localStorage.setItem('esplora_trip', JSON.stringify(t)); } catch {} };
+  const [searching, setSearching] = useState(null);
+  const lp = free ? locParams(loc) : tripParams(tripNow);
+  const [counts, setCounts] = useState(null);
+  useEffect(() => { if (!free) get(`/deals/categories?x=1${lp}`).then(setCounts).catch(() => setCounts(null)); }, [free, lp, live]);
+  useEffect(() => { if (counts && cat !== 'all' && !counts[cat]) setCat('all'); }, [counts]); // eslint-disable-line
 
   const { data, loading, stale, reload, refresh } = useAsync(async () => {
     if (free) {
@@ -45,12 +52,26 @@ export default function Deals({ mode }) {
     )}
     <PushBanner />
 
-    <div className="chips" style={{ paddingBottom: 6 }}>
-      <button className="chip on" onClick={() => setPicking(true)}>{locLabel(loc)} ▾</button>
-      {loc.type !== 'anywhere' && <button className="chip sm" onClick={() => setLoc({ type: 'anywhere' })}>Clear ✕</button>}
-    </div>
+    {free ? (
+      <div className="chips" style={{ paddingBottom: 6 }}>
+        <button className="chip on" onClick={() => setPicking(true)}>{locLabel(loc)} ▾</button>
+        {loc.type !== 'anywhere' && <button className="chip sm" onClick={() => setLoc({ type: 'anywhere' })}>Clear ✕</button>}
+      </div>
+    ) : (
+      <TripBar trip={tripNow} prefs={p} searching={searching} onChange={async (t) => {
+        setTrip(t);
+        if (t.to.kind === 'city' || t.to.kind === 'country') {
+          setSearching(t.to.name);
+          try { await post('/trip/search', { from: t.from?.code, to: t.to }); } catch { /* list still shows what we have */ }
+          setSearching(null); reload();
+        }
+      }} />
+    )}
+    {searching && <div className="banner" style={{ background: 'var(--brand-soft)' }}><div className="spinner" style={{ width: 20, height: 20, margin: 0, borderWidth: 2 }} />
+      <div><b>Checking live prices for {searching}…</b>Flights, hotels and events. This can take up to 30 seconds.</div></div>}
     {!free && <>
-      <div className="chips">{CATS.map((c) => <button key={c.id} className={`chip ${cat === c.id ? 'on' : ''}`} onClick={() => setCat(c.id)}>{c.icon} {c.label}</button>)}</div>
+      <div className="chips">{CATS.filter((c) => c.id === 'all' || !counts || counts[c.id] > 0).map((c) => (
+        <button key={c.id} className={`chip ${cat === c.id ? 'on' : ''}`} onClick={() => setCat(c.id)}>{c.icon} {c.label}{counts?.[c.id] ? <span style={{ opacity: .55, fontWeight: 500 }}> {counts[c.id] > 999 ? '999+' : counts[c.id]}</span> : ''}</button>))}</div>
       <div className="chips" style={{ paddingTop: 0 }}>{SORTS.map(([id, l]) => <button key={id} className={`chip sm ${sort === id ? 'on' : ''}`} onClick={() => setSort(id)}>{l}</button>)}
         {q && <button className="chip sm on" onClick={() => setQ('')}>“{q}” ✕</button>}</div>
     </>}
@@ -81,6 +102,103 @@ export default function Deals({ mode }) {
     <LocationPicker open={picking} onClose={() => setPicking(false)} value={loc} onPick={(f) => { setLoc(f); setPicking(false); }} prefs={p} />
     <PostDealSheet open={posting} onClose={() => setPosting(false)} defaultCat={free ? 'free' : 'restaurant'} onPosted={reload} />
   </>);
+}
+
+const tripParams = (t) => {
+  let q = t.from?.code ? `&from=${t.from.code}` : '';
+  const to = t.to || { kind: 'anywhere' };
+  if (to.kind === 'near') q += '&tokind=near';
+  if (to.kind === 'country') q += `&tokind=country&tocountry=${to.country}&toname=${encodeURIComponent(to.name)}`;
+  if (to.kind === 'city') q += `&tokind=city&to=${to.lat},${to.lon},60&toname=${encodeURIComponent(to.name)}`;
+  return q;
+};
+const POPULAR = [['Cancún', 'MX', 21.1619, -86.8515], ['Punta Cana', 'DO', 18.5601, -68.3725], ['Orlando', 'US', 28.5383, -81.3792], ['Las Vegas', 'US', 36.1699, -115.1398],
+  ['New York', 'US', 40.7128, -74.006], ['Miami', 'US', 25.7617, -80.1918], ['Vancouver', 'CA', 49.2827, -123.1207], ['Montreal', 'CA', 45.5019, -73.5674],
+  ['London', 'GB', 51.5072, -0.1276], ['Paris', 'FR', 48.8566, 2.3522], ['Lisbon', 'PT', 38.7223, -9.1393], ['Rome', 'IT', 41.9028, 12.4964],
+  ['Reykjavík', 'IS', 64.1466, -21.9426], ['Tokyo', 'JP', 35.6762, 139.6503], ['Montego Bay', 'JM', 18.4762, -77.8939], ['Honolulu', 'US', 21.3069, -157.8583]];
+
+function useGeoSearch(q) {
+  const [res, setRes] = useState([]);
+  useEffect(() => {
+    if (q.trim().length < 2) return setRes([]);
+    const t = setTimeout(() => fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=8&language=en`)
+      .then((r) => r.json()).then((j) => setRes(j.results || [])).catch(() => {}), 300);
+    return () => clearTimeout(t);
+  }, [q]);
+  return res;
+}
+
+function TripBar({ trip, prefs, onChange, searching }) {
+  const [which, setWhich] = useState(null);
+  const [fromName, setFromName] = useState(trip.from?.label || '');
+  useEffect(() => { if (trip.from?.code && !trip.from.label) get(`/airports/info?code=${trip.from.code}`).then((i) => setFromName(i.label)).catch(() => {}); else setFromName(trip.from?.label || ''); }, [trip.from?.code]); // eslint-disable-line
+  const to = trip.to || { kind: 'anywhere' };
+  const toText = to.kind === 'anywhere' ? 'Anywhere' : to.kind === 'near' ? `Near ${prefs.city || 'me'}` : `${to.name}${to.kind === 'city' && to.country ? `, ${countryName(to.country)}` : ''}`;
+  const box = { flex: 1, minWidth: 0, textAlign: 'left', padding: '9px 12px', borderRadius: 14, background: 'var(--card)', border: '1px solid var(--line)' };
+  return (<>
+    <div className="card" style={{ margin: '0 16px 10px', padding: 8, display: 'flex', gap: 6, alignItems: 'stretch' }}>
+      <button style={box} onClick={() => setWhich('from')}>
+        <div className="muted" style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.04em' }}>LEAVING FROM</div>
+        <div style={{ fontWeight: 700, fontSize: 14.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{trip.from?.code ? (fromName.split(' (')[0] || trip.from.code) + ` (${trip.from.code})` : 'Any airport'}</div>
+      </button>
+      <span style={{ alignSelf: 'center', color: 'var(--ink-3)' }}>→</span>
+      <button style={box} onClick={() => setWhich('to')}>
+        <div className="muted" style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.04em' }}>GOING TO</div>
+        <div style={{ fontWeight: 700, fontSize: 14.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{searching ? '…' : toText}</div>
+      </button>
+    </div>
+    <FromPicker open={which === 'from'} onClose={() => setWhich(null)} prefs={prefs} onPick={(from) => { setWhich(null); onChange({ ...trip, from }); }} />
+    <ToPicker open={which === 'to'} onClose={() => setWhich(null)} prefs={prefs} onPick={(t) => { setWhich(null); onChange({ ...trip, to: t }); }} />
+  </>);
+}
+
+function FromPicker({ open, onClose, prefs, onPick }) {
+  const [q, setQ] = useState(''); const results = useGeoSearch(q); const [airports, setAirports] = useState(null); const [home, setHome] = useState(null);
+  useEffect(() => { if (open) { setQ(''); setAirports(null); if (prefs.home_airport) get(`/airports/info?code=${prefs.home_airport}`).then(setHome).catch(() => {}); } }, [open]); // eslint-disable-line
+  const pickCity = async (c) => { setAirports({ city: c.name, list: await get(`/airports/near?lat=${c.latitude}&lon=${c.longitude}`) }); };
+  return (<Sheet open={open} onClose={onClose}>
+    <h2>Leaving from</h2>
+    <p className="muted" style={{ marginTop: 0 }}>The airport you’d fly out of. Flight deals are shown from here and big airports close by.</p>
+    {!airports && <>
+      {home && <button className="card person" style={{ margin: '0 0 8px', width: '100%' }} onClick={() => onPick({ code: home.code, label: home.label })}>
+        <span style={{ fontSize: 22 }}>🏠</span><div className="who" style={{ textAlign: 'left' }}><b>{home.label}</b><span>Your home airport{home.nearby.length ? ` · also ${home.nearby.map((n) => n.city).join(', ')}` : ''}</span></div></button>}
+      <input className="input" placeholder="Search a city (e.g. Toronto, Buffalo, Montreal)" value={q} onChange={(e) => setQ(e.target.value)} style={{ margin: '6px 0 8px' }} />
+      {results.map((c) => <button key={c.id} className="kv" style={{ width: '100%' }} onClick={() => pickCity(c)}><span>{c.name}</span><span className="muted">{[c.admin1, c.country].filter(Boolean).join(', ')}</span></button>)}
+      <button className="btn ghost block" style={{ marginTop: 10 }} onClick={() => onPick(null)}>Any airport (don’t filter flights)</button>
+    </>}
+    {airports && <>
+      <p style={{ margin: '4px 0 8px' }}>Airports near <b>{airports.city}</b>:</p>
+      {airports.list.length === 0 && <Empty e="🛫">No major airport nearby. Try a bigger city close to you.</Empty>}
+      {airports.list.map((a) => <button key={a.code} className="card person" style={{ margin: '0 0 8px', width: '100%' }} onClick={() => onPick({ code: a.code, label: a.label })}>
+        <span style={{ fontSize: 22 }}>✈️</span><div className="who" style={{ textAlign: 'left' }}><b>{a.label}</b><span>{a.km} km away</span></div></button>)}
+      <button className="btn ghost block" onClick={() => setAirports(null)}>Back</button>
+    </>}
+  </Sheet>);
+}
+
+function ToPicker({ open, onClose, prefs, onPick }) {
+  const [q, setQ] = useState(''); const results = useGeoSearch(q); const [places, setPlaces] = useState(null);
+  useEffect(() => { if (open) { setQ(''); get('/deals/places').then(setPlaces).catch(() => {}); } }, [open]);
+  const ql = q.trim().toLowerCase();
+  const countries = (places?.countries || []).filter((c) => ql.length >= 2 && countryName(c.code).toLowerCase().startsWith(ql));
+  const city = (name, country, lat, lon) => onPick({ kind: 'city', name, country, lat: +(+lat).toFixed(4), lon: +(+lon).toFixed(4) });
+  return (<Sheet open={open} onClose={onClose}>
+    <h2>Going to</h2>
+    <p className="muted" style={{ marginTop: 0 }}>Pick a city or country to see flights there, hotels and things to do. Esplora checks live prices when you choose.</p>
+    <input className="input" placeholder="Search a city or country (e.g. Lisbon, Mexico)" value={q} onChange={(e) => setQ(e.target.value)} style={{ marginBottom: 8 }} />
+    {!ql && <>
+      <div className="card" style={{ padding: '4px 14px', marginBottom: 12 }}>
+        <button className="kv" style={{ width: '100%' }} onClick={() => onPick({ kind: 'anywhere' })}><span>🌍 Anywhere</span><span className="muted">all deals</span></button>
+        {prefs.lat != null && <button className="kv" style={{ width: '100%' }} onClick={() => onPick({ kind: 'near' })}><span>📍 Near {prefs.city || 'me'}</span><span className="muted">local things to do</span></button>}
+      </div>
+      <div className="section-h" style={{ margin: '4px 0 8px' }}><h2 style={{ fontSize: 16 }}>Popular trips</h2></div>
+      <div className="chips wrap">{POPULAR.map(([n, c, la, lo]) => <button key={n} className="chip sm" onClick={() => city(n, c, la, lo)}>{flag(c)} {n}</button>)}</div>
+    </>}
+    {countries.map((c) => <button key={c.code} className="kv" style={{ width: '100%' }} onClick={() => onPick({ kind: 'country', name: countryName(c.code), country: c.code })}>
+      <span>{flag(c.code)} {countryName(c.code)} <span className="muted">(whole country)</span></span><span className="muted">{c.n} deals</span></button>)}
+    {results.map((c) => <button key={c.id} className="kv" style={{ width: '100%' }} onClick={() => city(c.name, c.country_code, c.latitude, c.longitude)}>
+      <span>{flag(c.country_code)} {c.name}</span><span className="muted">{[c.admin1, c.country].filter(Boolean).join(', ')}</span></button>)}
+  </Sheet>);
 }
 
 function LocationPicker({ open, onClose, value, onPick, prefs }) {

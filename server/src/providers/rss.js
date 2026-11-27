@@ -23,26 +23,8 @@ function guessCategory(text, fallback) {
   return fallback || 'package';
 }
 
-const gnews = (q, region = 'CA') => `https://news.google.com/rss/search?q=${encodeURIComponent(`${q} when:7d`)}` +
-  (region === 'US' ? '&hl=en-US&gl=US&ceid=US:en' : '&hl=en-CA&gl=CA&ceid=CA:en');
-
-// Deal news that works everywhere, with no keys: travel sales get written up quickly, so this catches the big ones.
-const BUILT_IN = [
-  { url: gnews('"cruise deal" OR "cruise sale" OR "last-minute cruise"'), category: 'cruise', name: 'Cruise deals (CA)' },
-  { url: gnews('"cruise deal" OR "cruise sale" OR "cruise discount"', 'US'), category: 'cruise', name: 'Cruise deals (US)' },
-  { url: gnews('"all-inclusive" (deal OR sale OR discount)'), category: 'package', name: 'All-inclusive deals' },
-  { url: gnews('"vacation package" (deal OR sale) OR "vacation sale"'), category: 'package', name: 'Vacation package deals' },
-  { url: gnews('"hotel deal" OR "hotel sale" OR "hotel discount" OR "hotel promo"'), category: 'hotel', name: 'Hotel deals (CA)' },
-  { url: gnews('"hotel deal" OR "hotel sale" OR "hotel flash sale"', 'US'), category: 'hotel', name: 'Hotel deals (US)' },
-  { url: gnews('"seat sale" OR "flight deal" OR "airfare sale" OR "cheap flights"'), category: 'flight', name: 'Flight deals (CA)' },
-  { url: gnews('"flight deal" OR "airfare sale" OR "fare sale"', 'US'), category: 'flight', name: 'Flight deals (US)' },
-  { url: gnews('"restaurant deal" OR "food deal" OR "BOGO" OR "half-price" restaurant OR "kids eat free"'), category: 'restaurant', name: 'Food deals (CA)' },
-  { url: gnews('"food deals" OR "restaurant deals" OR "free food" OR "BOGO"', 'US'), category: 'restaurant', name: 'Food deals (US)' },
-  { url: gnews('"free admission" OR "free event" OR "free entry" OR "free concert" OR "free skating"'), category: 'free', name: 'Free events (CA)' },
-  { url: gnews('"free admission" OR "free day" OR "free concert" OR "freebies"', 'US'), category: 'free', name: 'Free stuff (US)' },
-  { url: gnews('"tickets on sale" OR "presale" OR "cheap tickets" concert OR tour'), category: 'event', name: 'Ticket news (CA)' },
-];
-const allFeeds = () => [...(config.defaultFeeds ? BUILT_IN : []), ...config.rssFeeds];
+// Only feeds you add yourself (deal blogs like YYZ Deals). News-search feeds are skipped: Esplora shows deals, not news.
+const allFeeds = () => config.rssFeeds.filter((f) => !/news\.google\.com/.test(f.url || ''));
 
 export default {
   name: 'rss',

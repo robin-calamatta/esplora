@@ -52,6 +52,8 @@ export function kickSoon() {
 }
 
 export function startScheduler() {
+  const gone = db.prepare("DELETE FROM deals WHERE source='rss' AND url LIKE '%news.google.com%'").run().changes;
+  if (gone) console.log(`[engine] removed ${gone} news items`);
   if (!config.engineEnabled) return console.log('[engine] disabled (ENGINE_ENABLED=false)');
   for (const p of providers) {
     if (!p.enabled()) continue;

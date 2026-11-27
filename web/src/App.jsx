@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { get, auth, openStream } from './api.js';
-import { useRouter, Avatar } from './components.jsx';
+import { useRouter, Avatar, useToast } from './components.jsx';
 import Auth from './pages/Auth.jsx';
 import Deals from './pages/Deals.jsx';
 import Feed from './pages/Feed.jsx';
@@ -10,6 +10,7 @@ import Inbox from './pages/Inbox.jsx';
 import Thread from './pages/Thread.jsx';
 import Settings from './pages/Settings.jsx';
 import DealSheet from './pages/DealSheet.jsx';
+import HelpSheet from './pages/Help.jsx';
 
 const AppCtx = createContext(null);
 export const useApp = () => useContext(AppCtx);
@@ -21,6 +22,7 @@ export default function App() {
   const [dealId, setDealId] = useState(null);
   const [counts, setCounts] = useState({ alerts: 0, messages: 0, requests: 0 });
   const [live, setLive] = useState(0); // bump on any live event so pages can refresh
+  const [help, setHelp] = useState(false);
 
   const refreshMe = useCallback(() => get('/me').then(setMe).catch(() => setMe(null)).finally(() => setBooting(false)), []);
   const refreshCounts = useCallback(async () => {
@@ -42,11 +44,14 @@ export default function App() {
   // deep links like /deal/12 from push notifications
   useEffect(() => { const m = path.match(/^\/deal\/(\d+)/); if (m) { setDealId(+m[1]); go('/'); } }, [path, go]);
   useEffect(() => { navigator.clearAppBadge?.().catch(() => {}); }, [path]);
+  const toastUpdated = useToast();
+  useEffect(() => { try { if (sessionStorage.getItem('esplora_updated')) { sessionStorage.removeItem('esplora_updated'); setTimeout(() => toastUpdated('✨ Esplora updated to the latest version'), 600); } } catch {} }, []); // eslint-disable-line
+  useEffect(() => { if (me && !localStorage.getItem('esplora_seen_guide')) { setHelp(true); localStorage.setItem('esplora_seen_guide', '1'); } }, [me]);
 
   if (booting) return <div className="auth"><div className="skel" /></div>;
   if (!me) return <Auth onDone={refreshMe} />;
 
-  const ctx = { me, refreshMe, openDeal: (d) => setDealId(d.id ?? d), counts, refreshCounts, live };
+  const ctx = { me, refreshMe, openDeal: (d) => setDealId(d.id ?? d), counts, refreshCounts, live, openHelp: () => setHelp(true) };
   let page; let m;
   if (path === '/' || path.startsWith('/deal')) page = <Deals mode="deals" />;
   else if (path === '/free') page = <Deals mode="free" />;
@@ -75,18 +80,20 @@ export default function App() {
           {tab('/inbox', '💬', 'Inbox', counts.alerts + counts.messages)}
         </div></nav>
         <DealSheet id={dealId} onClose={() => setDealId(null)} />
+        <HelpSheet open={help} onClose={() => setHelp(false)} />
       </div>
     </AppCtx.Provider>
   );
 }
 
 export function TopBar({ title, children, back }) {
-  const { go } = useRouter(); const { me } = useApp();
+  const { go } = useRouter(); const { me, openHelp } = useApp();
   return (
     <header className="top">
       {back && <button className="iconbtn" onClick={() => history.length > 1 ? history.back() : go(back)}>←</button>}
       <h1>{title}</h1>
       {children}
+      <button className="iconbtn" onClick={openHelp} aria-label="How Esplora works" style={{ fontWeight: 800 }}>?</button>
       <button onClick={() => go('/settings')} aria-label="Settings"><Avatar user={me.user} size={38} /></button>
     </header>
   );

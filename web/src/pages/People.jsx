@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
 import { get, post, patch, del, CATS } from '../api.js';
-import { Avatar, Empty, Skeleton, Sheet, useAsync, useToast, useRouter } from '../components.jsx';
+import { Avatar, Empty, Skeleton, Sheet, useAsync, useToast, useRouter , useSticky } from '../components.jsx';
 import { TopBar, useApp } from '../App.jsx';
 
 export default function People({ initial = 'friends' }) {
-  const [tab, setTab] = useState(initial);
+  const [tab, setTab] = useSticky('esplora_people_tab', initial);
+  useEffect(() => { if (initial !== 'friends') setTab(initial); }, [initial]); // a link to a specific tab wins
   return (<>
     <TopBar title="People" />
     <div className="seg">{[['friends', 'Friends'], ['groups', 'Groups']].map(([id, l]) => <button key={id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>{l}</button>)}</div>

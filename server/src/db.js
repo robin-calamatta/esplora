@@ -225,6 +225,7 @@ CREATE TABLE IF NOT EXISTS provider_runs (
 const cols = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
 if (!cols('users').includes('google_sub')) db.exec('ALTER TABLE users ADD COLUMN google_sub TEXT');
 if (!cols('users').includes('has_password')) db.exec('ALTER TABLE users ADD COLUMN has_password INTEGER NOT NULL DEFAULT 1');
+if (!cols('deals').includes('meta')) db.exec("ALTER TABLE deals ADD COLUMN meta TEXT NOT NULL DEFAULT '{}'");
 if (!cols('deals').includes('country')) db.exec("ALTER TABLE deals ADD COLUMN country TEXT DEFAULT ''");
 if (!cols('prefs').includes('destinations')) db.exec("ALTER TABLE prefs ADD COLUMN destinations TEXT NOT NULL DEFAULT '[]'");
 if (!cols('prefs').includes('anywhere')) db.exec('ALTER TABLE prefs ADD COLUMN anywhere INTEGER NOT NULL DEFAULT 1');

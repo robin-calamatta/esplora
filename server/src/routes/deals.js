@@ -1,36 +1,88 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { db } from '../db.js';
+import { db, J } from '../db.js';
 import { requireAuth, publicUser } from '../auth.js';
 import { notify, emit } from '../notify.js';
 import { storeDeals } from '../engine/store.js';
 import { matchAndNotify, matchReason, loadPrefs, km } from '../engine/matcher.js';
 import { dealOut, wrap, parse, bad, areFriends, isMember, friendIds } from './helpers.js';
 import { config } from '../config.js';
-import { providerStatus, runAll } from '../engine/scheduler.js';
+import { providerStatus, runAll, providers } from '../engine/scheduler.js';
+import { AIRPORT_BY_CODE, AIRPORTS, airportsNear, nearbyAirports, distanceKm, cityOf, airportLabel } from '../airports.js';
 
 const r = Router();
 r.use(requireAuth);
 
 const LIVE = `(expires_at IS NULL OR expires_at > datetime('now','-12 hours'))`;
 
-// Shared location filters: ?country=PT &city=Lisbon &near=1 (home) &at=lat,lon,km
+// Group the same route / hotel / event on different dates into one card (cheapest or best first),
+// listing the other dates so people can pick.
+function groupKey(d) {
+  const t = J.parse(d.tags, []);
+  if (d.category === 'flight' && d.origin && d.destination) return `f:${d.origin}-${d.destination}-${t.includes('oneway') ? 'ow' : 'rt'}`;
+  if (d.category === 'hotel') return `h:${d.price_key}`;
+  if (d.category === 'event' || d.is_free) { const m = J.parse(d.meta, {}); return `e:${d.title.toLowerCase().trim()}|${(m.venue || d.city || '').toLowerCase()}`; }
+  return `x:${d.id}`;
+}
+function groupDates(rows) {
+  const groups = new Map();
+  for (const d of rows) {
+    const k = groupKey(d);
+    if (!groups.has(k)) groups.set(k, { lead: d, all: [] });
+    groups.get(k).all.push(d);
+  }
+  return [...groups.values()].map(({ lead, all }) => {
+    if (all.length < 2) return lead;
+    const dates = all.filter((x) => x.starts_at).sort((a, b) => String(a.starts_at).localeCompare(String(b.starts_at)))
+      .map((x) => ({ id: x.id, starts_at: x.starts_at, ends_at: x.ends_at, price: x.price, is_free: !!x.is_free, meta: J.parse(x.meta, {}) }));
+    // If the first one has no price but another date does, show the cheapest priced date on the card ("from $129")
+    const priced = all.filter((x) => x.price != null).sort((a, b) => a.price - b.price);
+    const card = lead.price == null && priced.length ? priced[0] : lead;
+    return { ...card, date_count: all.length, other_dates: dates.slice(0, 40) };
+  });
+}
+
+// Shared filters.
+//  Simple place:  ?country=PT  &city=Lisbon  &near=1 (home)  &at=lat,lon,km
+//  Trip:          ?from=YYZ (airport you leave from)  &to=lat,lon,km &toname=Lisbon &tocountry=PT &tokind=city|country|near
 function locationFilter(req) {
-  const { country, city, near, at } = req.query;
+  const { country, city, near, at, from, to, toname, tocountry, tokind } = req.query;
   let circle = null;
-  if (near === '1') {
-    const p = db.prepare('SELECT lat, lon, radius_km FROM prefs WHERE user_id=?').get(req.user.id);
-    if (p?.lat != null) circle = { lat: p.lat, lon: p.lon, km: p.radius_km };
-  } else if (at) {
+  const home = () => db.prepare('SELECT lat, lon, radius_km, home_airport FROM prefs WHERE user_id=?').get(req.user.id);
+  if (near === '1') { const p = home(); if (p?.lat != null) circle = { lat: p.lat, lon: p.lon, km: p.radius_km }; }
+  else if (at) {
     const [lat, lon, kmR] = String(at).split(',').map(Number);
     if (!Number.isNaN(lat) && !Number.isNaN(lon)) circle = { lat, lon, km: kmR || 50 };
   }
   const where = []; const args = [];
   if (country) { where.push('UPPER(country)=?'); args.push(String(country).toUpperCase()); }
   if (city) { where.push('(city LIKE ? OR title LIKE ? OR subtitle LIKE ?)'); args.push(`%${city}%`, `%${city}%`, `%${city}%`); }
+
+  // ---- trip ----
+  const fromCodes = from ? [String(from).toUpperCase(), ...nearbyAirports(String(from).toUpperCase(), 130)] : null;
+  let dest = null;
+  if (tokind === 'near') { const p = home(); if (p?.lat != null) dest = { kind: 'city', lat: p.lat, lon: p.lon, km: p.radius_km, name: '' }; }
+  else if (tokind === 'country' && tocountry) dest = { kind: 'country', country: String(tocountry).toUpperCase(), name: toname || '' };
+  else if (to) { const [lat, lon, kmR] = String(to).split(',').map(Number); if (!Number.isNaN(lat)) dest = { kind: 'city', lat, lon, km: kmR || 60, name: toname || '' }; }
+  const destAirports = dest?.kind === 'city' ? new Set(airportsNear(dest.lat, dest.lon, Math.max(dest.km, 120)).map((a) => a.code)) : null;
+  const nameHit = (d) => dest?.name && `${d.title} ${d.subtitle} ${d.city}`.toLowerCase().includes(dest.name.toLowerCase());
+
+  const tripKeep = (d) => {
+    if (d.category === 'flight') {
+      if (fromCodes && d.origin && !fromCodes.includes(d.origin)) return false;
+      if (!dest) return true;
+      if (!d.destination) return nameHit(d); // feed posts: match by name
+      if (dest.kind === 'country') return (AIRPORT_BY_CODE[d.destination]?.country || d.country) === dest.country;
+      return destAirports.has(d.destination) || nameHit(d);
+    }
+    if (!dest) return true;
+    if (dest.kind === 'country') return (d.country || '').toUpperCase() === dest.country || nameHit(d);
+    if (d.lat != null) return km(dest.lat, dest.lon, d.lat, d.lon) <= dest.km;
+    return nameHit(d);
+  };
   return {
-    where, args,
-    keep: (d) => !circle || (d.lat != null && km(circle.lat, circle.lon, d.lat, d.lon) <= circle.km),
+    where, args, trip: !!(fromCodes || dest),
+    keep: (d) => (!circle || (d.lat != null && km(circle.lat, circle.lon, d.lat, d.lon) <= circle.km)) && tripKeep(d),
     distance: (d) => (circle && d.lat != null ? Math.round(km(circle.lat, circle.lon, d.lat, d.lon)) : null),
   };
 }
@@ -44,9 +96,19 @@ r.get('/deals', (req, res) => {
   if (sample === '0') where.push('is_sample=0');
   if (q) { where.push('(title LIKE ? OR subtitle LIKE ? OR city LIKE ?)'); args.push(`%${q}%`, `%${q}%`, `%${q}%`); }
   const order = { score: 'score DESC, discount_pct DESC', price: 'price IS NULL, price ASC', new: 'first_seen DESC', soon: 'starts_at IS NULL, starts_at ASC' }[sort] || 'score DESC';
-  const rows = db.prepare(`SELECT * FROM deals WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT 600`).all(...args)
+  const rows = db.prepare(`SELECT * FROM deals WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ${loc.trip ? 5000 : 600}`).all(...args)
     .filter(loc.keep).map((d) => ({ ...d, distance_km: loc.distance(d) }));
-  res.json(rows.slice(+offset, +offset + Math.min(+limit, 100)).map((d) => dealOut(d, req.user.id)));
+  const grouped = req.query.group === '0' ? rows : groupDates(rows);
+  res.json(grouped.slice(+offset, +offset + Math.min(+limit, 100)).map((d) => dealOut(d, req.user.id)));
+});
+
+// How many deals each category has (with the current location filter), so empty tabs can be hidden
+r.get('/deals/categories', (req, res) => {
+  const loc = locationFilter(req);
+  const rows = db.prepare(`SELECT category, is_free, lat, lon, origin, destination, country, title, subtitle, city FROM deals WHERE ${[LIVE, ...loc.where].join(' AND ')}`).all(...loc.args).filter(loc.keep);
+  const counts = {};
+  for (const d of rows) { counts[d.category] = (counts[d.category] || 0) + 1; if (d.is_free && d.category !== 'free') counts.free = (counts.free || 0) + 1; }
+  res.json({ all: rows.length, ...counts });
 });
 
 // Countries and cities that currently have deals, for the location filter
@@ -61,7 +123,7 @@ r.get('/deals/for-you', (req, res) => {
   const p = loadPrefs(db.prepare('SELECT * FROM prefs WHERE user_id=?').get(req.user.id));
   const watches = db.prepare('SELECT * FROM watches WHERE user_id=?').all(req.user.id);
   const loc = locationFilter(req);
-  const rows = db.prepare(`SELECT * FROM deals WHERE ${[LIVE, ...loc.where].join(' AND ')} ORDER BY score DESC LIMIT 1000`).all(...loc.args).filter(loc.keep);
+  const rows = groupDates(db.prepare(`SELECT * FROM deals WHERE ${[LIVE, ...loc.where].join(' AND ')} ORDER BY score DESC LIMIT ${loc.trip ? 5000 : 1000}`).all(...loc.args).filter(loc.keep));
   const out = [];
   for (const d of rows) {
     const dd = dealOut(d, req.user.id);
@@ -81,9 +143,17 @@ r.get('/deals/:id', (req, res) => {
   const d = db.prepare('SELECT * FROM deals WHERE id=?').get(req.params.id);
   if (!d) return bad(res, 'Deal not found', 404);
   const history = db.prepare(`SELECT price, observed_at FROM price_history WHERE price_key=? ORDER BY observed_at DESC LIMIT 60`).all(d.price_key).reverse();
+  const key = groupKey(d);
+  const siblings = (d.category === 'flight' && d.origin
+    ? db.prepare(`SELECT * FROM deals WHERE ${LIVE} AND category='flight' AND origin=? AND destination=?`).all(d.origin, d.destination)
+    : d.category === 'hotel' ? db.prepare(`SELECT * FROM deals WHERE ${LIVE} AND price_key=?`).all(d.price_key)
+    : db.prepare(`SELECT * FROM deals WHERE ${LIVE} AND category=? AND title=?`).all(d.category, d.title))
+    .filter((x) => groupKey(x) === key && x.starts_at)
+    .sort((a, b) => String(a.starts_at).localeCompare(String(b.starts_at)))
+    .map((x) => ({ id: x.id, starts_at: x.starts_at, ends_at: x.ends_at, price: x.price, is_free: !!x.is_free, currency: x.currency, meta: J.parse(x.meta, {}) }));
   const claimers = db.prepare(`SELECT u.id,u.handle,u.name,u.avatar_color FROM posts p JOIN users u ON u.id=p.user_id
     WHERE p.deal_id=? AND p.type='claimed' ORDER BY p.id DESC LIMIT 20`).all(d.id);
-  res.json({ ...dealOut(d, req.user.id), history, claimers,
+  res.json({ ...dealOut(d, req.user.id), history, claimers, dates: siblings.length > 1 ? siblings : [],
     posted_by_user: d.posted_by ? publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(d.posted_by)) : null });
 });
 
@@ -146,6 +216,54 @@ r.post('/deals', wrap(async (req, res) => {
   db.prepare(`INSERT INTO posts(user_id,type,deal_id,visibility,body) VALUES(?,?,?,?,?)`).run(req.user.id, 'share', stored.id, 'public', b.details || '');
   matchAndNotify([stored]).catch(() => {});
   res.json(dealOut(db.prepare('SELECT * FROM deals WHERE id=?').get(stored.id), req.user.id));
+}));
+
+// Airports near a point (for "From"): nearest first
+r.get('/airports/near', (req, res) => {
+  const lat = Number(req.query.lat), lon = Number(req.query.lon);
+  if (Number.isNaN(lat) || Number.isNaN(lon)) return bad(res, 'lat and lon required');
+  const list = airportsNear(lat, lon, 400).slice(0, 4).map((a) => ({ code: a.code, km: Math.round(a.km), country: a.country, city: cityOf(a.code), label: airportLabel(a.code) }));
+  res.json(list);
+});
+r.get('/airports/info', (req, res) => {
+  const code = String(req.query.code || '').toUpperCase();
+  res.json({ code, city: cityOf(code), label: airportLabel(code), nearby: nearbyAirports(code, 130).map((c) => ({ code: c, city: cityOf(c) })) });
+});
+
+// Live search for a trip: fetch fares, hotels and events for this destination right now, then the list reloads.
+const recentSearches = new Map(); // key -> time, so repeated taps reuse fresh results
+r.post('/trip/search', wrap(async (req, res) => {
+  const b = parse(z.object({
+    from: z.string().length(3).optional(),
+    to: z.object({ kind: z.enum(['city', 'country']), name: z.string().max(80), country: z.string().max(2).optional(),
+      lat: z.number().optional(), lon: z.number().optional() }),
+  }), req.body, res); if (!b) return;
+  const p = db.prepare('SELECT currency FROM prefs WHERE user_id=?').get(req.user.id) || {};
+  const currency = p.currency || 'CAD';
+  const key = `${b.from || ''}|${b.to.kind}|${b.to.name}|${b.to.country || ''}`;
+  if (Date.now() - (recentSearches.get(key) || 0) < 30 * 60_000) return res.json({ cached: true, found: 0 });
+  recentSearches.set(key, Date.now());
+
+  const byName = Object.fromEntries(providers.map((x) => [x.name, x]));
+  const jobs = [];
+  // flights: from your airport to the nearest airports (city) or the main airports (country)
+  if (b.from && byName.travelpayouts?.enabled()) {
+    const dests = b.to.kind === 'city' && b.to.lat != null
+      ? airportsNear(b.to.lat, b.to.lon, 150).slice(0, 2).map((a) => a.code)
+      : AIRPORTS.filter((a) => a.country === (b.to.country || '').toUpperCase()).slice(0, 4).map((a) => a.code);
+    const routes = dests.filter((d) => d !== b.from.toUpperCase()).map((d) => ({ origin: b.from.toUpperCase(), destination: d, currency }));
+    if (routes.length) jobs.push(byName.travelpayouts.fetch({ routes, months: 4 }));
+  }
+  // hotels and events in the destination city
+  if (b.to.kind === 'city' && b.to.lat != null) {
+    const place = { city: b.to.name, country: (b.to.country || '').toUpperCase(), lat: b.to.lat, lon: b.to.lon, currency, radius_km: 40 };
+    for (const n of ['liteapi', 'seatgeek', 'ticketmaster']) if (byName[n]?.enabled()) jobs.push(byName[n].fetch({ places: [place] }));
+  }
+  const timeout = new Promise((r) => setTimeout(() => r('timeout'), 45000));
+  const results = await Promise.race([Promise.allSettled(jobs), timeout]);
+  const deals = results === 'timeout' ? [] : results.filter((x) => x.status === 'fulfilled').flatMap((x) => x.value || []);
+  const stored = storeDeals(deals);
+  res.json({ found: stored.length, timedOut: results === 'timeout' });
 }));
 
 r.get('/status', (req, res) => res.json({ demo_mode: config.demoMode, providers: providerStatus(),
