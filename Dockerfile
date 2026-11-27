@@ -1,6 +1,7 @@
 # ---- build the PWA ----
 FROM node:22-bookworm-slim AS web
 WORKDIR /app/web
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY web/package*.json ./
 RUN npm ci
 COPY web/ ./
