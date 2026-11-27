@@ -1,0 +1,12 @@
+# Free automatic HTTPS (Let's Encrypt) for your DuckDNS or own domain.
+# DOMAIN comes from .env, e.g. DOMAIN=esplora.duckdns.org
+{$DOMAIN} {
+	reverse_proxy esplora:8080 {
+		# keep live updates (SSE) streaming instantly
+		flush_interval -1
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}

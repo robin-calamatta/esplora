@@ -53,12 +53,12 @@ Open http://localhost:5173, create two accounts (use a private window for the se
 |---|---|---|
 | Server | **Oracle Cloud Always Free** ARM VM (2 OCPU / 12 GB) | Always on, never sleeps |
 | Run and self-heal | **Docker Compose** (`docker-compose.prod.yml`) | Restarts after crashes and reboots. `autoheal` restarts the app if `/healthz` fails |
-| Domain, HTTPS, no open ports | **Cloudflare** (free) + **Cloudflare Tunnel** (a container in the stack) | No ports opened on the server. Cloudflare serves HTTPS and absorbs attacks |
+| Address and HTTPS | **DuckDNS** (free subdomain) + **Caddy** (free Let's Encrypt certificates, auto-renewed) | `https://esplora.duckdns.org` at no cost |
 | Auto-deploy and test | **GitHub Actions** (`.github/workflows/deploy.yml`) | Every push to `main` deploys, waits for healthy, then runs the full smoke test |
 | Backups | **Litestream → Cloudflare R2** (free 10 GB) | Every DB change copied off-server within about 10 s, and restored automatically on a fresh server |
 | Monitoring | **UptimeRobot** (free) on `/healthz` | Emails or texts you if it goes down |
 
-The only cost is a domain, about $10 to $15 a year.
+Everything here is free. A custom domain is optional.
 
 ### 1. Create the server (Oracle)
 1. Sign up at cloud.oracle.com with home region **Canada Southeast (Toronto)**. Optionally upgrade to Pay As You Go to stop idle reclamation, and add a $1 budget alert under **Billing → Budgets**.
@@ -81,11 +81,20 @@ The script:
 - makes a **deploy key** and pauses so you can add it to GitHub (**repo → Settings → Deploy keys**, read-only)
 - clones the repo to `~/esplora`
 
-### 3. Cloudflare: domain and tunnel
-1. Add your domain to Cloudflare (free plan) and switch the nameservers at your registrar.
-2. Go to **Zero Trust → Networks → Tunnels → Create a tunnel → Cloudflared**, name it `esplora`, and copy the token. It's the long string after `--token` in the install command. You don't need to run that command.
-3. Under **Public hostname**, add `esplora.yourdomain.com` → **HTTP** → `esplora:8080`.
-4. Go to **SSL/TLS → Edge Certificates** and turn on **Always Use HTTPS**.
+### 3. Free address and HTTPS (DuckDNS + Caddy)
+1. Go to **duckdns.org** and sign in with GitHub or Google. Add a subdomain such as `esplora`, set **current ip** to your server's public IP, and click **update ip**. You now have `esplora.duckdns.org`, free.
+2. **Open ports 80 and 443 in Oracle:**
+   1. Go to **Networking → Virtual cloud networks → esplora-vcn → Security** (or **Security Lists**) **→ Default Security List → Add Ingress Rules**.
+   2. Set **Source CIDR** to `0.0.0.0/0`, **IP Protocol** to TCP, and **Destination port range** to `80,443`. Click **Add**.
+3. **Open the same ports on the server itself** (Oracle's Ubuntu image blocks them by default):
+   ```bash
+   sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 80 -j ACCEPT
+   sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 443 -j ACCEPT
+   sudo netfilter-persistent save
+   ```
+4. In `.env`, set `DOMAIN=esplora.duckdns.org` and `PUBLIC_URL=https://esplora.duckdns.org`. Caddy gets a free Let's Encrypt certificate on first start and renews it automatically.
+
+**Using your own domain later:** point an A record at the server IP and change `DOMAIN`. Or, if the domain is on Cloudflare, run with `--profile tunnel` and a `TUNNEL_TOKEN`, then remove the `caddy` service.
 
 ### 4. Backups (Cloudflare R2)
 Go to **R2 → Create bucket** and name it `esplora-backups`. Then **Manage API tokens → Create**, with Object Read & Write on that bucket. Note:

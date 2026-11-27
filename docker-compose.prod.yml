@@ -1,6 +1,7 @@
-# Production stack for one server (Oracle Always Free ARM, or any Docker host).
-# No ports are opened: Cloudflare Tunnel connects outbound and serves your domain over HTTPS.
+# Production stack for one server (Oracle Always Free, or any Docker host).
 #   docker compose -f docker-compose.prod.yml up -d --build
+# Default: Caddy serves https://$DOMAIN with a free Let's Encrypt certificate (ports 80 + 443).
+# Optional: Cloudflare Tunnel instead (own domain on Cloudflare): add  --profile tunnel  and drop the caddy service.
 services:
   esplora:
     build: .
@@ -17,14 +18,19 @@ services:
       driver: json-file
       options: { max-size: "10m", max-file: "5" }
 
-  # Cloudflare Tunnel: public hostname esplora.yourdomain.com → http://esplora:8080
-  cloudflared:
-    image: cloudflare/cloudflared:latest
-    container_name: esplora-tunnel
+  caddy:
+    image: caddy:2-alpine
+    container_name: esplora-caddy
     restart: unless-stopped
-    command: tunnel --no-autoupdate run
+    ports:
+      - "80:80"
+      - "443:443"
     environment:
-      TUNNEL_TOKEN: ${TUNNEL_TOKEN}
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
     depends_on: [esplora]
     logging:
       driver: json-file
@@ -41,5 +47,18 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
 
+  # Optional alternative to Caddy when you own a domain on Cloudflare
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: esplora-tunnel
+    profiles: [tunnel]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on: [esplora]
+
 volumes:
   esplora-data:
+  caddy-data:
+  caddy-config:
