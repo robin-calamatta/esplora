@@ -11,6 +11,8 @@ export default {
   enabled: () => !!config.keys.liteapi,
   async fetch(opts = {}) {
     const places = opts.places || targets().explore;
+    const party = opts.party || { adults: 2, children: [] };
+    const partyKey = `${party.adults}a${party.children.join('-')}`;
     const out = [];
     for (const p of places.filter((x) => x.city && x.country)) {
       const checkin = ymd(addDays(14)); const checkout = ymd(addDays(16));
@@ -21,7 +23,7 @@ export default {
       const rates = await getJSON('https://api.liteapi.travel/v3.0/hotels/rates', {
         method: 'POST', headers: H(),
         body: JSON.stringify({ hotelIds: hotels.map((h) => h.id), checkin, checkout, currency: p.currency || 'CAD',
-          guestNationality: p.country, occupancies: [{ adults: 2 }], timeout: 8 }),
+          guestNationality: p.country, occupancies: [party.children.length ? { adults: party.adults, children: party.children } : { adults: party.adults }], timeout: 8 }),
       }, 30000);
       for (const r of rates?.data || []) {
         const h = byId[r.hotelId]; if (!h) continue;
@@ -30,12 +32,12 @@ export default {
         const suggested = rate?.retailRate?.suggestedSellingPrice?.[0]?.amount;
         if (!total) continue;
         out.push({
-          source: 'liteapi', external_id: `${h.id}-${checkin}`, price_key: `hotel:${h.id}`,
+          source: 'liteapi', external_id: `${h.id}-${checkin}-${partyKey}`, price_key: `hotel:${h.id}:${partyKey}`,
           category: 'hotel', title: h.name, subtitle: [h.stars ? `${'★'.repeat(Math.round(h.stars))}` : '', p.city, `${new Date(checkin + 'T12:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })} · 2 nights`].filter(Boolean).join(' · '),
           image: h.main_photo || h.thumbnail, price: Number(total), original_price: suggested ? Number(suggested) : null,
           currency: p.currency || 'CAD', city: p.city, country: p.country, lat: h.latitude, lon: h.longitude,
           starts_at: checkin, ends_at: checkout, url: '', audience: [],
-          meta: { stars: h.stars || null, rating: h.rating || null, address: h.address || null, nights: 2, guests: 2, board: rate?.boardName || null,
+          meta: { stars: h.stars || null, rating: h.rating || null, address: h.address || null, nights: 2, guests: party.adults, children: party.children.length, board: rate?.boardName || null,
             refundable: rate?.cancellationPolicies?.refundableTag ? rate.cancellationPolicies.refundableTag === 'RFN' : null },
         });
       }

@@ -227,6 +227,9 @@ if (!cols('users').includes('google_sub')) db.exec('ALTER TABLE users ADD COLUMN
 if (!cols('users').includes('has_password')) db.exec('ALTER TABLE users ADD COLUMN has_password INTEGER NOT NULL DEFAULT 1');
 if (!cols('deals').includes('meta')) db.exec("ALTER TABLE deals ADD COLUMN meta TEXT NOT NULL DEFAULT '{}'");
 if (!cols('deals').includes('country')) db.exec("ALTER TABLE deals ADD COLUMN country TEXT DEFAULT ''");
+if (!cols('prefs').includes('adults')) db.exec('ALTER TABLE prefs ADD COLUMN adults INTEGER NOT NULL DEFAULT 1');
+if (!cols('prefs').includes('children')) db.exec("ALTER TABLE prefs ADD COLUMN children TEXT NOT NULL DEFAULT '[]'"); // child ages, e.g. [8, 3]
+if (!cols('prefs').includes('nearby_airports')) db.exec('ALTER TABLE prefs ADD COLUMN nearby_airports INTEGER NOT NULL DEFAULT 0');
 if (!cols('prefs').includes('destinations')) db.exec("ALTER TABLE prefs ADD COLUMN destinations TEXT NOT NULL DEFAULT '[]'");
 if (!cols('prefs').includes('anywhere')) db.exec('ALTER TABLE prefs ADD COLUMN anywhere INTEGER NOT NULL DEFAULT 1');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_sub) WHERE google_sub IS NOT NULL');

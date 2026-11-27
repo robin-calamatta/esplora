@@ -43,7 +43,8 @@ function Details({ d }) {
       ['Return', m.one_way ? 'One-way ticket' : d.ends_at ? `${longDate(d.ends_at)}${nights ? ` (${nights} nights)` : ''}` : ''],
       ['Airline', m.airline_name || ''], ['Stops', m.stops === 0 ? 'Nonstop' : m.stops != null ? `${m.stops} stop${m.stops > 1 ? 's' : ''}` : ''],
       ['Flight time', m.duration_min ? `${Math.floor(m.duration_min / 60)}h ${m.duration_min % 60}m` : ''],
-      ['Price is for', `1 adult, ${m.one_way ? 'one way' : 'round trip'}, in ${cur}, taxes included`],
+      ['Price shown', `Per person, ${m.one_way ? 'one way' : 'round trip'}, in ${cur}, taxes included`],
+      ['Your group', d.group_total ? `About ${money(d.group_total, cur)} for ${d.party.adults} adult${d.party.adults > 1 ? 's' : ''}${d.party.children.length ? ` + ${d.party.children.length} child${d.party.children.length > 1 ? 'ren' : ''}` : ''} (estimate)` : ''],
       ['Normally', normal], ['Price checked', agoText(d.last_seen)],
     ];
   } else if (d.category === 'hotel') {
@@ -51,7 +52,8 @@ function Details({ d }) {
     rows = [
       ['Hotel', d.title], ['Rating', m.stars ? `${'★'.repeat(Math.round(m.stars))} ${m.stars}-star` : ''], ['Where', [m.address, d.city].filter(Boolean).join(', ')],
       ['Check in', longDate(d.starts_at)], ['Check out', longDate(d.ends_at)],
-      ['Price is for', `${nights || '?'} night${nights === 1 ? '' : 's'}, ${m.guests || 2} adults, total in ${cur}`],
+      ['Price is for', `${nights || '?'} night${nights === 1 ? '' : 's'}, ${m.guests || 2} adult${(m.guests || 2) > 1 ? 's' : ''}${m.children ? ` + ${m.children} child${m.children > 1 ? 'ren' : ''}` : ''}, total in ${cur}`],
+      ['Your group', d.party && (d.party.adults !== (m.guests || 2) || d.party.children.length !== (m.children || 0)) ? 'This price is for a different group size. Tap “Check price” for yours.' : ''],
       ['Per night', nights && d.price ? money(d.price / nights, cur) : ''], ['Meals', m.board || ''],
       ['Cancellation', m.refundable === true ? 'Free cancellation' : m.refundable === false ? 'Non-refundable' : ''],
       ['Normally', normal], ['Price checked', agoText(d.last_seen)],

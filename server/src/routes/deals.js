@@ -5,7 +5,7 @@ import { requireAuth, publicUser } from '../auth.js';
 import { notify, emit } from '../notify.js';
 import { storeDeals } from '../engine/store.js';
 import { matchAndNotify, matchReason, loadPrefs, km } from '../engine/matcher.js';
-import { dealOut, wrap, parse, bad, areFriends, isMember, friendIds } from './helpers.js';
+import { dealOut, wrap, parse, bad, areFriends, isMember, friendIds, partyFor } from './helpers.js';
 import { config } from '../config.js';
 import { providerStatus, runAll, providers } from '../engine/scheduler.js';
 import { AIRPORT_BY_CODE, AIRPORTS, airportsNear, nearbyAirports, distanceKm, cityOf, airportLabel } from '../airports.js';
@@ -46,7 +46,7 @@ function groupDates(rows) {
 //  Simple place:  ?country=PT  &city=Lisbon  &near=1 (home)  &at=lat,lon,km
 //  Trip:          ?from=YYZ (airport you leave from)  &to=lat,lon,km &toname=Lisbon &tocountry=PT &tokind=city|country|near
 function locationFilter(req) {
-  const { country, city, near, at, from, to, toname, tocountry, tokind } = req.query;
+  const { country, city, near, at, from, to, toname, tocountry, tokind, nearby } = req.query;
   let circle = null;
   const home = () => db.prepare('SELECT lat, lon, radius_km, home_airport FROM prefs WHERE user_id=?').get(req.user.id);
   if (near === '1') { const p = home(); if (p?.lat != null) circle = { lat: p.lat, lon: p.lon, km: p.radius_km }; }
@@ -59,7 +59,7 @@ function locationFilter(req) {
   if (city) { where.push('(city LIKE ? OR title LIKE ? OR subtitle LIKE ?)'); args.push(`%${city}%`, `%${city}%`, `%${city}%`); }
 
   // ---- trip ----
-  const fromCodes = from ? [String(from).toUpperCase(), ...nearbyAirports(String(from).toUpperCase(), 130)] : null;
+  const fromCodes = from ? [String(from).toUpperCase(), ...(nearby === '1' ? nearbyAirports(String(from).toUpperCase(), 130) : [])] : null;
   let dest = null;
   if (tokind === 'near') { const p = home(); if (p?.lat != null) dest = { kind: 'city', lat: p.lat, lon: p.lon, km: p.radius_km, name: '' }; }
   else if (tokind === 'country' && tocountry) dest = { kind: 'country', country: String(tocountry).toUpperCase(), name: toname || '' };
@@ -81,7 +81,7 @@ function locationFilter(req) {
     return nameHit(d);
   };
   return {
-    where, args, trip: !!(fromCodes || dest),
+    where, args, trip: !!(fromCodes || dest), dest,
     keep: (d) => (!circle || (d.lat != null && km(circle.lat, circle.lon, d.lat, d.lon) <= circle.km)) && tripKeep(d),
     distance: (d) => (circle && d.lat != null ? Math.round(km(circle.lat, circle.lon, d.lat, d.lon)) : null),
   };
@@ -127,7 +127,7 @@ r.get('/deals/for-you', (req, res) => {
   const out = [];
   for (const d of rows) {
     const dd = dealOut(d, req.user.id);
-    const reason = matchReason(dd, p, watches, { browse: true });
+    const reason = matchReason(dd, p, watches, { browse: true, anyPlace: !!loc.dest });
     if (reason) out.push({ ...dd, reason });
     if (out.length >= 60) break;
   }
@@ -240,7 +240,8 @@ r.post('/trip/search', wrap(async (req, res) => {
   }), req.body, res); if (!b) return;
   const p = db.prepare('SELECT currency FROM prefs WHERE user_id=?').get(req.user.id) || {};
   const currency = p.currency || 'CAD';
-  const key = `${b.from || ''}|${b.to.kind}|${b.to.name}|${b.to.country || ''}`;
+  const pq = partyFor(req.user.id);
+  const key = `${b.from || ''}|${b.to.kind}|${b.to.name}|${b.to.country || ''}|${pq.adults}a${pq.children.join('-')}`;
   if (Date.now() - (recentSearches.get(key) || 0) < 30 * 60_000) return res.json({ cached: true, found: 0 });
   recentSearches.set(key, Date.now());
 
@@ -257,7 +258,8 @@ r.post('/trip/search', wrap(async (req, res) => {
   // hotels and events in the destination city
   if (b.to.kind === 'city' && b.to.lat != null) {
     const place = { city: b.to.name, country: (b.to.country || '').toUpperCase(), lat: b.to.lat, lon: b.to.lon, currency, radius_km: 40 };
-    for (const n of ['liteapi', 'seatgeek', 'ticketmaster']) if (byName[n]?.enabled()) jobs.push(byName[n].fetch({ places: [place] }));
+    const party = partyFor(req.user.id);
+    for (const n of ['liteapi', 'seatgeek', 'ticketmaster']) if (byName[n]?.enabled()) jobs.push(byName[n].fetch({ places: [place], party }));
   }
   const timeout = new Promise((r) => setTimeout(() => r('timeout'), 45000));
   const results = await Promise.race([Promise.allSettled(jobs), timeout]);

@@ -10,31 +10,57 @@ export const friendIds = (uid) => db.prepare(`SELECT CASE WHEN requester_id=? TH
 export const isMember = (gid, uid) => !!db.prepare(`SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND status='member'`).get(gid, uid);
 
 const enc = encodeURIComponent;
+
+const partyCache = new Map();
+export function partyFor(uid) {
+  if (!uid) return { adults: 1, children: [] };
+  const hit = partyCache.get(uid);
+  if (hit && Date.now() - hit.t < 5000) return hit.v;
+  const p = db.prepare('SELECT adults, children FROM prefs WHERE user_id=?').get(uid);
+  const v = { adults: p?.adults || 1, children: J.parse(p?.children, []) };
+  partyCache.set(uid, { t: Date.now(), v });
+  return v;
+}
+const partyText = (pt) => {
+  const kids = pt.children.length;
+  return `${pt.adults} adult${pt.adults > 1 ? 's' : ''}${kids ? ` and ${kids} child${kids > 1 ? 'ren' : ''}` : ''}`;
+};
 const day = (s) => (s ? String(s).slice(0, 10) : '');
 
 /**
  * Every deal gets somewhere to go. If the source gave a direct link we use it;
  * otherwise we build a search on the best booking site for that kind of deal.
  */
-export function bookingLink(d) {
+export function bookingLink(d, pt = { adults: 1, children: [] }) {
   const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+  const infants = pt.children.filter((a) => a < 2).length, kids = pt.children.length - infants, people = pt.adults + pt.children.length;
   if (d.url) {
     const h = host(d.url);
+    let link = d.url;
+    try {
+      const u = new URL(d.url);
+      if (/aviasales/.test(h)) {
+        // Aviasales search paths end with passenger digits: adults, then children and infants if any
+        u.pathname = u.pathname.replace(/^(\/search\/[A-Z]{3}\d{4}[A-Z]{3}(?:\d{4})?)\d{1,3}$/, `$1${pt.adults}${kids || infants ? kids : ''}${infants ? infants : ''}`);
+        link = u.toString();
+      } else if (/seatgeek/.test(h)) { u.searchParams.set('quantity', String(people)); link = u.toString(); }
+    } catch { /* keep the original link */ }
     const label = /ticketmaster/.test(h) ? 'Get tickets on Ticketmaster' : /seatgeek/.test(h) ? 'Get tickets on SeatGeek'
-      : /aviasales/.test(h) ? 'Book this flight' : /news\.google/.test(h) ? 'Read the deal' : `Open on ${h || 'site'}`;
-    return { link: d.url, link_label: label, link_is_search: false };
+      : /aviasales/.test(h) ? `Book for ${partyText(pt)}` : `Open on ${h || 'site'}`;
+    return { link, link_label: label, link_is_search: false };
   }
   const city = d.city || '';
   switch (d.category) {
     case 'hotel': {
-      const q = new URLSearchParams({ ss: `${d.title} ${city}`.trim(), group_adults: '2', no_rooms: '1' });
+      const q = new URLSearchParams({ ss: `${d.title} ${city}`.trim(), group_adults: String(pt.adults), group_children: String(pt.children.length), no_rooms: '1' });
+      pt.children.forEach((a) => q.append('age', String(a)));
       if (d.starts_at) q.set('checkin', day(d.starts_at));
       if (d.ends_at) q.set('checkout', day(d.ends_at));
-      return { link: `https://www.booking.com/searchresults.html?${q}`, link_label: 'Check price on Booking.com', link_is_search: true };
+      return { link: `https://www.booking.com/searchresults.html?${q}`, link_label: `Check price for ${partyText(pt)}`, link_is_search: true };
     }
     case 'flight': {
       if (d.origin && d.destination) {
-        const q = `Flights from ${d.origin} to ${d.destination}${d.starts_at ? ` on ${day(d.starts_at)}` : ''}${d.ends_at ? ` through ${day(d.ends_at)}` : ''}`;
+        const q = `Flights from ${d.origin} to ${d.destination}${d.starts_at ? ` on ${day(d.starts_at)}` : ''}${d.ends_at ? ` through ${day(d.ends_at)}` : ''} for ${partyText(pt)}`;
         return { link: `https://www.google.com/travel/flights?q=${enc(q)}`, link_label: 'Search on Google Flights', link_is_search: true };
       }
       break;
@@ -51,10 +77,19 @@ export function bookingLink(d) {
   return { link: `https://www.google.com/search?q=${enc(`${d.title} ${city}`.trim())}`, link_label: 'Search this deal', link_is_search: true };
 }
 
+/** Rough total for the group (flight prices are per adult; infants on lap are usually ~10%). Labelled as an estimate in the app. */
+function groupEstimate(d, pt) {
+  if (d.category !== 'flight' || d.price == null) return null;
+  const infants = pt.children.filter((a) => a < 2).length, kids = pt.children.length - infants;
+  if (pt.adults === 1 && !pt.children.length) return null;
+  return Math.round(d.price * (pt.adults + kids) + d.price * 0.1 * infants);
+}
+
 export function dealOut(d, uid) {
   if (!d) return null;
+  const pt = partyFor(uid);
   return {
-    ...d, ...bookingLink(d), audience: J.parse(d.audience, []), genres: J.parse(d.genres, []), tags: J.parse(d.tags, []),
+    ...d, ...bookingLink(d, pt), party: pt, group_total: groupEstimate(d, pt), audience: J.parse(d.audience, []), genres: J.parse(d.genres, []), tags: J.parse(d.tags, []),
     meta: J.parse(d.meta, {}),
     ...(d.origin ? { origin_city: cityOf(d.origin), origin_label: airportLabel(d.origin) } : {}),
     ...(d.destination ? { destination_city: cityOf(d.destination), destination_label: airportLabel(d.destination) } : {}),

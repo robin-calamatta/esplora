@@ -17,11 +17,12 @@ export function loadPrefs(row) {
     categories: J.parse(row.categories, []), genres: J.parse(row.genres, []).map((g) => g.toLowerCase()),
     keywords: J.parse(row.keywords, []).map((k) => k.toLowerCase()), max_prices: J.parse(row.max_prices, {}),
     destinations: J.parse(row.destinations, []), anywhere: row.anywhere == null ? true : !!row.anywhere,
+    nearby_airports: !!row.nearby_airports,
   };
 }
 
 /** Does this deal fit what this person said they want? Returns a reason string or null. */
-export function matchReason(deal, p, watches = [], { browse = false } = {}) {
+export function matchReason(deal, p, watches = [], { browse = false, anyPlace = false } = {}) {
   const text = `${deal.title} ${deal.subtitle} ${deal.city}`.toLowerCase();
   const genres = deal.genres || [];
 
@@ -44,14 +45,14 @@ export function matchReason(deal, p, watches = [], { browse = false } = {}) {
   const nearAPlace = () => places.some((pl) => (pl.lat != null && deal.lat != null)
     ? km(pl.lat, pl.lon, deal.lat, deal.lon) <= (pl.radius_km || 50)
     : !!(pl.city && deal.city && deal.city.toLowerCase().includes(pl.city.toLowerCase())));
-  if (LOCAL.has(deal.category) || deal.is_free) {
+  if ((LOCAL.has(deal.category) || deal.is_free) && !anyPlace) {
     if (deal.lat == null && !deal.city) return null; // unknown location: don't spam everyone
     if (!nearAPlace()) return null;
   }
   if (deal.category === 'hotel' && !p.anywhere && (deal.lat != null || deal.city) && !nearAPlace()) return null;
   if (deal.category === 'flight' && p.home_airport && deal.origin) {
     const home = p.home_airport.toUpperCase();
-    if (deal.origin !== home && !nearbyAirports(home, 130).includes(deal.origin)) return null;
+    if (deal.origin !== home && !(p.nearby_airports && nearbyAirports(home, 130).includes(deal.origin))) return null;
   }
   if (!inWindow(deal, p.date_from, p.date_to)) return null;
   if (p.audience !== 'any' && deal.audience?.length && !deal.audience.includes(p.audience)) return null;
@@ -63,7 +64,6 @@ export function matchReason(deal, p, watches = [], { browse = false } = {}) {
   if (!cheapEnough) {
     // Browsing "For you" shows everything that fits your settings (cheapest/best first); alerts still need a real deal
     if (!browse) return null;
-    if (deal.category === 'event' && p.genres.length && !genreHit && !kwHit) return null;
     if (kwHit) return `Matches “${kwHit}”`;
     if (genreHit) return `You like ${genreHit}`;
     if (LOCAL.has(deal.category)) return 'Near you';

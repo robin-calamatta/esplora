@@ -79,7 +79,9 @@ export function priceNote(d) {
   if (m.onsale_at && new Date(m.onsale_at) > new Date()) return `Tickets on sale ${day(m.onsale_at)}`;
   if (m.status === 'offsale') return 'Tickets not on sale';
   if (m.listings === 0) return 'No tickets listed yet';
-  return 'Price not available';
+  if (d.source === 'seatgeek') return 'See price on SeatGeek';
+  if (d.source === 'ticketmaster') return 'See price on Ticketmaster';
+  return d.link && !d.link_is_search ? 'See price on site' : 'Price not listed';
 }
 
 export function PriceTag({ d, big }) {
@@ -88,6 +90,7 @@ export function PriceTag({ d, big }) {
   return (<>
     {d.date_count > 1 && !big && <span className="muted" style={{ fontSize: 12, marginRight: -2 }}>from</span>}
     <span className="price" style={{ fontSize: big ? 32 : undefined }}>{money(d.price, d.currency)}</span>
+    {d.category === 'flight' && !big && <span className="muted" style={{ fontSize: 11.5 }}>/person</span>}
     {d.baseline > d.price * 1.05 && <span className="was">{money(d.baseline, d.currency)}</span>}
   </>);
 }

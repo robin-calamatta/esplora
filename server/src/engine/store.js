@@ -12,29 +12,43 @@ const median = (a) => {
 const CATEGORY_TYPICAL = { flight: 650, hotel: 210, package: 1800, cruise: 1400, event: 95, restaurant: 45 };
 
 /**
- * Baseline = what this thing normally costs.
- * Priority: our own price history for this exact key (>=3 points) → provider's "was" price → category typical.
+ * Baseline = what this thing normally costs, only from real evidence:
+ *   our own price history for this exact key (3+ checks), or the seller's own "was"/typical price.
+ * With neither we don't claim a saving at all (no made-up "was $650").
  */
 function baselineFor(d) {
   const hist = db.prepare(`SELECT price FROM price_history WHERE price_key=? AND observed_at > datetime('now','-45 days')
     ORDER BY observed_at DESC LIMIT 60`).all(d.price_key).map((r) => r.price);
   if (hist.length >= 3) return Math.max(median(hist), d.original_price || 0);
   if (d.original_price && d.original_price > d.price) return d.original_price;
-  return CATEGORY_TYPICAL[d.category] ?? null;
+  return null;
 }
 
 export function scoreDeal(d, baseline) {
   if (d.is_free) return { discount: 100, score: 70 }; // free ranks high but below huge price drops
-  if (d.price == null || !baseline) return { discount: 0, score: 10 };
+  if (d.price == null) return { discount: 0, score: 5 };
+  if (!baseline) {
+    // No evidence of a discount yet: rank cheaper-than-typical things a little higher, but claim no saving
+    const typical = CATEGORY_TYPICAL[d.category];
+    const rel = typical ? Math.max(0, Math.min(1, (typical - d.price) / typical)) : 0;
+    return { discount: 0, score: Math.round(8 + rel * 20) };
+  }
   const discount = Math.max(0, Math.min(95, ((baseline - d.price) / baseline) * 100));
-  // score: mostly discount, small bonus for soon-to-happen / limited availability
-  let score = discount * 0.9;
+  let score = 30 + discount * 0.7;
   if (d.tags?.includes('limited')) score += 5;
   if (d.starts_at) {
     const days = (new Date(d.starts_at) - Date.now()) / 864e5;
     if (days > 0 && days < 21) score += 4;
   }
   return { discount: Math.round(discount), score: Math.round(Math.min(100, score)) };
+}
+
+/** One-time cleanup of savings that were based on generic typical prices in older versions */
+export function clearGuessedBaselines() {
+  const n = db.prepare(`UPDATE deals SET baseline=NULL, discount_pct=0
+    WHERE (category='flight' AND baseline=650) OR (category='hotel' AND baseline=210) OR (category='package' AND baseline=1800)
+       OR (category='cruise' AND baseline=1400) OR (category='event' AND baseline=95) OR (category='restaurant' AND baseline=45)`).run().changes;
+  if (n) console.log(`[engine] removed ${n} guessed "normal prices"`);
 }
 
 const upsert = db.prepare(`

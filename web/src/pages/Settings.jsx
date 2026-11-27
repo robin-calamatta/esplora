@@ -3,6 +3,7 @@ import { api, get, put, post, del, patch, auth, CATS, GENRES, enablePush, pushEn
 import { Switch, useToast, useAsync, DealCard, Sheet } from '../components.jsx';
 import { TopBar, useApp } from '../App.jsx';
 import { LocateHero } from './Deals.jsx';
+import TravellersSheet, { partyLabel } from './Travellers.jsx';
 
 const AUD = [['any', '🌍 Anyone'], ['solo', '🧍 Just me'], ['couple', '💑 Couple'], ['family', '👨‍👩‍👧 Family'], ['group', '🎉 Group']];
 
@@ -11,7 +12,7 @@ export default function Settings() {
   const [p, setP] = useState(me.prefs); const [dirty, setDirty] = useState(false);
   const [push, setPush] = useState(false); const [cityQ, setCityQ] = useState(''); const [cities, setCities] = useState([]);
   const [genre, setGenre] = useState(''); const [kw, setKw] = useState(p.keywords.join(', '));
-  const [watchOpen, setWatchOpen] = useState(false);
+  const [watchOpen, setWatchOpen] = useState(false); const [partyOpen, setPartyOpen] = useState(false);
   const [destQ, setDestQ] = useState(''); const [destResults, setDestResults] = useState([]);
   useEffect(() => {
     if (destQ.length < 2) return setDestResults([]);
@@ -77,8 +78,15 @@ export default function Settings() {
 
     <Section title="✈️ Flying from" note="The airport you’d fly out of. Esplora finds the cheapest flights from here (and big airports close by) to anywhere in the world.">
       <Row label="Home airport code (3 letters)"><input className="input" maxLength={3} value={p.home_airport} onChange={(e) => set('home_airport', e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))} placeholder="e.g. YYZ for Toronto Pearson" /></Row>
-      <p className="muted" style={{ margin: '6px 0 0', fontSize: 13 }}>{p.home_airport ? `Searching flights from ${p.home_airport}${p.home_airport === 'YYZ' ? ', Hamilton (YHM) and Buffalo (BUF)' : ' and nearby airports'}.` : 'Not set yet. Tap 📍 above and it’s filled in for you, or type your airport code.'}</p>
+      <p className="muted" style={{ margin: '6px 0 0', fontSize: 13 }}>{p.home_airport ? `Searching flights from ${p.home_airport} to anywhere in the world.` : 'Not set yet. Tap 📍 above and it’s filled in for you, or type your airport code.'}</p>
     </Section>
+
+    <Section title="👨‍👩‍👧 Who’s travelling" note="Hotel prices are checked for your group, and booking links open with everyone filled in.">
+      <div className="kv" style={{ alignItems: 'center' }}><b>{partyLabel(me.prefs)}</b><button className="btn soft sm" onClick={() => setPartyOpen(true)}>Change</button></div>
+      <div className="kv" style={{ alignItems: 'center' }}><span style={{ paddingRight: 10 }}><b>Nearby airports for alerts</b><br /><span className="muted" style={{ fontSize: 12.5 }}>Also alert me about flights from big airports close to mine (e.g. Hamilton, Buffalo).</span></span>
+        <Switch on={!!p.nearby_airports} onChange={(v) => set('nearby_airports', v)} /></div>
+    </Section>
+    <TravellersSheet open={partyOpen} onClose={() => setPartyOpen(false)} />
 
     <Section title="🌍 Extra places to watch (optional)" note="You already see travel deals everywhere. Add a city here only if you want extra coverage there: its events, hotels and flights to it from your airport.">
       <div className="kv" style={{ alignItems: 'center' }}><span style={{ paddingRight: 10 }}><b>Show travel deals everywhere</b><br /><span className="muted">Hotels and events in 40+ popular destinations worldwide. Leave this on.</span></span>

@@ -1,6 +1,6 @@
 import { config } from '../config.js';
 import { db } from '../db.js';
-import { storeDeals, pruneDeals } from './store.js';
+import { storeDeals, pruneDeals, clearGuessedBaselines } from './store.js';
 import { matchAndNotify } from './matcher.js';
 import demo from '../providers/demo.js';
 import ticketmaster from '../providers/ticketmaster.js';
@@ -52,6 +52,7 @@ export function kickSoon() {
 }
 
 export function startScheduler() {
+  clearGuessedBaselines();
   const gone = db.prepare("DELETE FROM deals WHERE source='rss' AND url LIKE '%news.google.com%'").run().changes;
   if (gone) console.log(`[engine] removed ${gone} news items`);
   if (!config.engineEnabled) return console.log('[engine] disabled (ENGINE_ENABLED=false)');

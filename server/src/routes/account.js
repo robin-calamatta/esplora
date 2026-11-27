@@ -109,6 +109,8 @@ r.put('/prefs', (req, res) => {
     destinations: z.array(z.object({ city: z.string().max(80), country: z.string().max(2).optional(), region: z.string().max(80).optional(),
       lat: z.number(), lon: z.number(), radius_km: z.number().int().min(5).max(500).default(50) })).max(15).optional(),
     anywhere: z.boolean().optional(),
+    adults: z.number().int().min(1).max(9).optional(), children: z.array(z.number().int().min(0).max(17)).max(8).optional(),
+    nearby_airports: z.boolean().optional(),
   }), req.body, res); if (!b) return;
   const cols = Object.keys(b);
   if (cols.length) {
@@ -149,7 +151,8 @@ r.post('/prefs/auto', (req, res) => {
 
 function prefsOut(p) {
   return p && { ...p, categories: J.parse(p.categories, []), genres: J.parse(p.genres, []), keywords: J.parse(p.keywords, []),
-    max_prices: J.parse(p.max_prices, {}), notify_free: !!p.notify_free, destinations: J.parse(p.destinations, []), anywhere: !!p.anywhere };
+    max_prices: J.parse(p.max_prices, {}), notify_free: !!p.notify_free, destinations: J.parse(p.destinations, []), anywhere: !!p.anywhere,
+    adults: p.adults || 1, children: J.parse(p.children, []), nearby_airports: !!p.nearby_airports };
 }
 
 // ---- watches (specific routes or keywords) ----

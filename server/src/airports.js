@@ -125,10 +125,46 @@ SIN|Singapore|Changi;BKK|Bangkok|Suvarnabhumi;DXB|Dubai|Dubai Intl;DOH|Doha|Hama
 BOM|Mumbai|Chhatrapati Shivaji;GRU|São Paulo|Guarulhos;EZE|Buenos Aires|Ezeiza;BOG|Bogotá|El Dorado;LIM|Lima|Jorge Chávez
 SCL|Santiago|Arturo Merino Benítez;PTY|Panama City|Tocumen;SJO|San José, Costa Rica|Juan Santamaría;PUJ|Punta Cana|Punta Cana Intl;MBJ|Montego Bay|Sangster
 JNB|Johannesburg|O.R. Tambo;CPT|Cape Town|Cape Town Intl;CAI|Cairo|Cairo Intl;CMN|Casablanca|Mohammed V`;
-const EXTRA_CITIES = { YTO: 'Toronto', NYC: 'New York', LON: 'London', PAR: 'Paris', MIL: 'Milan', ROM: 'Rome', TYO: 'Tokyo', CHI: 'Chicago', WAS: 'Washington, DC', YMQ: 'Montreal',
-  SDQ: 'Santo Domingo', POP: 'Puerto Plata', VRA: 'Varadero', HAV: 'Havana', SJD: 'Los Cabos', NAS: 'Nassau', SJU: 'San Juan', AUA: 'Aruba', BGI: 'Barbados', UVF: 'St. Lucia',
-  MZT: 'Mazatlán', HUX: 'Huatulco', LIR: 'Liberia, Costa Rica', RTB: 'Roatán', BZE: 'Belize City', SXM: 'St. Maarten', CUR: 'Curaçao', ANU: 'Antigua', GCM: 'Grand Cayman', KIN: 'Kingston',
-  FAO: 'Faro', PDL: 'Ponta Delgada', OPO: 'Porto', SNN: 'Shannon', GLA: 'Glasgow', TFS: 'Tenerife', LPA: 'Gran Canaria', SPU: 'Split', DBV: 'Dubrovnik', NAP: 'Naples' };
+const EXTRA_CITIES = {
+  // metro / city codes (an API may return these instead of a single airport)
+  YTO: 'Toronto', YMQ: 'Montreal', YEA: 'Edmonton', NYC: 'New York', CHI: 'Chicago', WAS: 'Washington, DC', DTT: 'Detroit', HOU: 'Houston', QDF: 'Dallas',
+  ORL: 'Orlando', QLA: 'Los Angeles', QSF: 'San Francisco', LON: 'London', PAR: 'Paris', MIL: 'Milan', ROM: 'Rome', BER: 'Berlin', STO: 'Stockholm', OSL: 'Oslo',
+  MOW: 'Moscow', REK: 'Reykjavík', BUH: 'Bucharest', TCI: 'Tenerife', TYO: 'Tokyo', OSA: 'Osaka', SEL: 'Seoul', BJS: 'Beijing', SHA: 'Shanghai',
+  SAO: 'São Paulo', RIO: 'Rio de Janeiro', BUE: 'Buenos Aires', MEL: 'Melbourne', SYD: 'Sydney',
+  // Canada
+  YTZ: 'Toronto (Billy Bishop)', YKF: 'Kitchener-Waterloo', YQG: 'Windsor', YYG: 'Charlottetown', YSJ: 'Saint John', YDF: 'Deer Lake', YQX: 'Gander',
+  YZF: 'Yellowknife', YXY: 'Whitehorse', YXX: 'Abbotsford', YXS: 'Prince George', YQQ: 'Comox', YKA: 'Kamloops', YCD: 'Nanaimo', YXJ: 'Fort St. John',
+  YMM: 'Fort McMurray', YQU: 'Grande Prairie', YXH: 'Medicine Hat', YQL: 'Lethbridge', YPR: 'Prince Rupert', YAM: 'Sault Ste. Marie', YTS: 'Timmins',
+  YGK: 'Kingston', YQY: 'Sydney, NS', YZV: 'Sept-Îles', YBG: 'Saguenay',
+  // Caribbean, Mexico & Central America
+  SDQ: 'Santo Domingo', POP: 'Puerto Plata', LRM: 'La Romana', STI: 'Santiago (DR)', VRA: 'Varadero', HAV: 'Havana', CCC: 'Cayo Coco', HOG: 'Holguín',
+  SNU: 'Santa Clara', CYO: 'Cayo Largo', SCU: 'Santiago de Cuba', SJD: 'Los Cabos', ZIH: 'Ixtapa', MZT: 'Mazatlán', HUX: 'Huatulco', CZM: 'Cozumel',
+  ACA: 'Acapulco', OAX: 'Oaxaca', MID: 'Mérida', TQO: 'Tulum', NAS: 'Nassau', FPO: 'Freeport', ELH: 'Eleuthera', SJU: 'San Juan', AUA: 'Aruba',
+  BGI: 'Barbados', UVF: 'St. Lucia', SXM: 'St. Maarten', CUR: 'Curaçao', BON: 'Bonaire', ANU: 'Antigua', GND: 'Grenada', POS: 'Trinidad',
+  TAB: 'Tobago', SKB: 'St. Kitts', STT: 'St. Thomas', STX: 'St. Croix', PLS: 'Turks & Caicos', GCM: 'Grand Cayman', KIN: 'Kingston (Jamaica)',
+  BZE: 'Belize City', RTB: 'Roatán', SAL: 'San Salvador', GUA: 'Guatemala City', MGA: 'Managua', LIR: 'Liberia (Costa Rica)', BDA: 'Bermuda',
+  // USA
+  EYW: 'Key West', RSW: 'Fort Myers', PBI: 'West Palm Beach', SRQ: 'Sarasota', PIE: 'St. Petersburg', JAX: 'Jacksonville', SFB: 'Orlando (Sanford)',
+  MYR: 'Myrtle Beach', SAV: 'Savannah', CHS: 'Charleston', PNS: 'Pensacola', ECP: 'Panama City Beach', BDL: 'Hartford', ALB: 'Albany', SYR: 'Syracuse',
+  ROC: 'Rochester', ORF: 'Norfolk', RIC: 'Richmond', OKC: 'Oklahoma City', TUL: 'Tulsa', OMA: 'Omaha', DSM: 'Des Moines', MEM: 'Memphis', SAT: 'San Antonio',
+  ELP: 'El Paso', ABQ: 'Albuquerque', TUS: 'Tucson', BOI: 'Boise', GEG: 'Spokane', RNO: 'Reno', ONT: 'Ontario (CA)', BUR: 'Burbank', LGB: 'Long Beach',
+  SNA: 'Orange County', PSP: 'Palm Springs', OGG: 'Maui', KOA: 'Kona', LIH: 'Kauai', ITO: 'Hilo', MDW: 'Chicago (Midway)', HOU_: 'Houston',
+  DAL: 'Dallas (Love Field)', BHM: 'Birmingham (AL)', SDF: 'Louisville', CVG: 'Cincinnati', GRR: 'Grand Rapids', PVD: 'Providence', PWM: 'Portland (Maine)',
+  BTV: 'Burlington', MHT: 'Manchester (NH)', ACY: 'Atlantic City', ISP: 'Long Island', HPN: 'White Plains', SWF: 'Newburgh', PIT_: 'Pittsburgh',
+  SJC_: 'San Jose', FAT: 'Fresno', SBA: 'Santa Barbara', JAC: 'Jackson Hole', BZN: 'Bozeman', MSO: 'Missoula', FAI: 'Fairbanks', JNU: 'Juneau',
+  // Europe & beyond
+  FAO: 'Faro', PDL: 'Ponta Delgada (Azores)', FNC: 'Madeira', SNN: 'Shannon', ORK: 'Cork', GLA: 'Glasgow', BFS: 'Belfast', STN: 'London (Stansted)',
+  LTN: 'London (Luton)', TFS: 'Tenerife', LPA: 'Gran Canaria', ACE: 'Lanzarote', IBZ: 'Ibiza', SVQ: 'Seville', VLC: 'Valencia', ALC: 'Alicante',
+  BIO: 'Bilbao', SPU: 'Split', DBV: 'Dubrovnik', ZAG: 'Zagreb', NAP: 'Naples', CTA: 'Catania', PMO: 'Palermo', BLQ: 'Bologna', FLR: 'Florence',
+  PSA: 'Pisa', BGY: 'Milan (Bergamo)', CIA: 'Rome (Ciampino)', MRS: 'Marseille', BOD: 'Bordeaux', TLS: 'Toulouse', EIN: 'Eindhoven',
+  CGN: 'Cologne', STR: 'Stuttgart', NUE: 'Nuremberg', KRK: 'Kraków', GDN: 'Gdańsk', OTP: 'Bucharest', SOF: 'Sofia', BEG: 'Belgrade',
+  SKG: 'Thessaloniki', HER: 'Crete (Heraklion)', JTR: 'Santorini', JMK: 'Mykonos', RHO: 'Rhodes', CFU: 'Corfu', AYT: 'Antalya', SAW: 'Istanbul (Sabiha)',
+  TLV: 'Tel Aviv', AMM: 'Amman', RAK: 'Marrakech', TUN: 'Tunis', NBO: 'Nairobi', ADD: 'Addis Ababa', LOS: 'Lagos', ACC: 'Accra',
+  MNL: 'Manila', CEB: 'Cebu', SGN: 'Ho Chi Minh City', HAN: 'Hanoi', DPS: 'Bali', CGK: 'Jakarta', KUL: 'Kuala Lumpur', HKT: 'Phuket',
+  CNX: 'Chiang Mai', TPE: 'Taipei', PEK: 'Beijing', PVG: 'Shanghai', CAN: 'Guangzhou', MLE: 'Maldives', CMB: 'Colombo', KTM: 'Kathmandu',
+  PPT: 'Tahiti', NAN: 'Fiji', CHC: 'Christchurch', ZQN: 'Queenstown', OOL: 'Gold Coast', CNS: 'Cairns', ADL: 'Adelaide',
+  MDE: 'Medellín', CTG: 'Cartagena', UIO: 'Quito', GYE: 'Guayaquil', CUZ: 'Cusco', MVD: 'Montevideo', GIG: 'Rio de Janeiro', SSA: 'Salvador',
+};
 export const AIRPORT_INFO = Object.fromEntries(NAMES.trim().split(/[;\n]/).map((x) => x.trim()).filter(Boolean).map((x) => {
   const [code, city, airport] = x.split('|'); return [code, { city, airport }];
 }));
