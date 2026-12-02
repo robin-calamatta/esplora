@@ -1,13 +1,13 @@
 import { Sheet } from '../components.jsx';
 
 const STEPS = [
-  ['🔥', 'Deals', 'Everything Esplora found: flights, hotels, packages, cruises, events and food. Tap the category chips to switch, and “🌍 Anywhere ▾” to narrow to a country, city or near you.'],
-  ['✨', 'For you vs. Biggest drops', '“For you” shows what fits your settings, best deals first. “Biggest drops” shows the largest price cuts, “Cheapest” the lowest prices.'],
-  ['👆', 'Tap any deal', 'See the price history and how it compares to normal. The orange button takes you to the deal (“Open ↗” on the card does the same). Save it, share it with friends, or tap “I grabbed it”.'],
-  ['🔔', 'Price alerts', 'Turn on alerts and Esplora pings your phone when something drops well below its normal price. Choose how big a drop counts in Settings → When to alert me.'],
-  ['🎁', 'Free', 'Free events, admissions and giveaways. Found something free? Tap Post to share it.'],
-  ['👥', 'Friends & groups', 'People: add friends and make groups (e.g. “Cancún crew”) that get the same deal alerts. Feed: see what friends share and grab, plus tickets people are giving away. Inbox: your alerts and messages.'],
-  ['⚙️', 'Settings (tap your picture)', '“Where you live” is for local stuff like events, food and free. “Flying from” is your airport for flight deals. Everything else is optional.'],
+  ['🔎', 'Search and pick a trip', 'Type a city, artist, team or hotel in the search box. “Leaving from” is the airport you fly out of; “Going to” is where you want to go (or Anywhere). Pick a destination and Esplora checks live prices right away.'],
+  ['⚙️', 'Filters', 'Tap “Filters” to pick dates, a max price, how much cheaper than usual, nonstop flights, trip length, hotel stars or kind of event. Tap it again to hide the panel; what’s switched on stays as chips you can ✕ off.'],
+  ['👤', 'Who’s travelling', 'Set adults and children once. Flight and ticket prices show the total for your group, hotels are re-checked for your group, and booking links open with everyone filled in.'],
+  ['📉', 'What “−38%” means', 'How much cheaper this is than usual: other dates on the same flight route, similar hotels in the same city, the average ticket for an event, or prices Esplora has seen before. Tap a deal to see what it’s compared to.'],
+  ['👆', 'Tap any deal', 'Details in plain words, every date with its price, and the button that takes you to book. Save it, share it with friends, or tap “I grabbed it”.'],
+  ['🔔', 'Price alerts', 'Turn on alerts and Esplora pings your phone when something is well below its usual price. Choose how big a drop counts in Settings → When to alert me.'],
+  ['👥', 'Friends, groups, free stuff', 'People: add friends and make groups that share alerts. Feed: what friends grab and share. Free: free events and giveaways near you.'],
 ];
 
 export default function HelpSheet({ open, onClose }) {

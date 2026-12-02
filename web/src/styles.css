@@ -143,3 +143,11 @@ input[type=range] { width: 100%; accent-color: var(--brand); }
 @keyframes lb { to { left: 100%; } }
 .spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--brand-soft); border-top-color: var(--brand); animation: spin .8s linear infinite; margin: 18px auto; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+.badge.save { background: var(--mint); color: #fff; }
+.pricefor { font-size: 11.5px; color: var(--ink-3); }
+.pricefor.warn { color: #a36b00; }
+.deal .thumb { position: relative; width: 84px; min-height: 84px; }
+.thumb-ic { position: absolute; left: 4px; bottom: 4px; font-size: 13px; background: rgba(255,255,255,.88); border-radius: 7px; padding: 1px 4px; }
+select.chip { font: inherit; font-weight: 600; font-size: 13px; }
+input[type=search]::-webkit-search-cancel-button { display: none; }

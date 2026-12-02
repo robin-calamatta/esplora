@@ -1,0 +1,129 @@
+import { useState, useEffect } from 'react';
+import { CATS, money } from '../api.js';
+import { Switch } from '../components.jsx';
+
+export const NO_FILTERS = { datefrom: '', dateto: '', maxprice: '', mindisc: 0, priced: false, nonstop: false, trip: '', nights: '', stars: 0, kind: '' };
+
+export const SORTS = [['foryou', '✨ Best for you'], ['score', '📉 Biggest savings'], ['price', '💲 Lowest price'], ['soon', '📅 Soonest'], ['new', '🆕 Just found']];
+const DISCS = [[0, 'Any'], [10, '10%+'], [25, '25%+'], [40, '40%+'], [50, '50%+']];
+const PRICES = [['', 'Any'], ['100', 'Under $100'], ['250', 'Under $250'], ['500', 'Under $500'], ['1000', 'Under $1,000']];
+const TRIPS = [['', 'Any'], ['rt', 'Round trip'], ['ow', 'One way']];
+const NIGHTS = [['', 'Any length'], ['1-4', 'Weekend (1–4 nights)'], ['5-9', 'About a week'], ['10-30', '10+ nights']];
+const STARS = [[0, 'Any'], [3, '3★ and up'], [4, '4★ and up'], [5, '5★']];
+export const KINDS = [['', 'All events'], ['concert', '🎸 Concerts'], ['sports', '🏒 Sports'], ['theatre', '🎭 Theatre'], ['comedy', '😂 Comedy'], ['family', '👨‍👩‍👧 Family']];
+
+const today = () => new Date().toISOString().slice(0, 10);
+const fmtDay = (s) => new Date(s + 'T12:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric' });
+
+/** Query string for the server */
+export function filterParams(f) {
+  const q = new URLSearchParams();
+  if (f.datefrom) q.set('datefrom', f.datefrom);
+  if (f.dateto) q.set('dateto', f.dateto);
+  if (f.maxprice) q.set('maxprice', f.maxprice);
+  if (f.mindisc) q.set('mindisc', f.mindisc);
+  if (f.priced) q.set('priced', '1');
+  if (f.nonstop) q.set('nonstop', '1');
+  if (f.trip) q.set('trip', f.trip);
+  if (f.nights) q.set('nights', f.nights);
+  if (f.stars) q.set('stars', f.stars);
+  if (f.kind) q.set('kind', f.kind);
+  const s = q.toString();
+  return s ? `&${s}` : '';
+}
+
+/** Plain-language list of what's switched on, each with a way to turn it off */
+export function activeFilters(f) {
+  const out = [];
+  if (f.datefrom || f.dateto) out.push(['dates', `📅 ${f.datefrom ? fmtDay(f.datefrom) : 'Now'} – ${f.dateto ? fmtDay(f.dateto) : 'any time'}`, { datefrom: '', dateto: '' }]);
+  if (f.maxprice) out.push(['maxprice', `Under ${money(+f.maxprice)}`, { maxprice: '' }]);
+  if (f.mindisc) out.push(['mindisc', `${f.mindisc}%+ off`, { mindisc: 0 }]);
+  if (f.priced) out.push(['priced', 'Has a price', { priced: false }]);
+  if (f.nonstop) out.push(['nonstop', 'Nonstop', { nonstop: false }]);
+  if (f.trip) out.push(['trip', f.trip === 'rt' ? 'Round trip' : 'One way', { trip: '' }]);
+  if (f.nights) out.push(['nights', NIGHTS.find((x) => x[0] === f.nights)?.[1] || f.nights, { nights: '' }]);
+  if (f.stars) out.push(['stars', `${f.stars}★+`, { stars: 0 }]);
+  if (f.kind) out.push(['kind', KINDS.find((x) => x[0] === f.kind)?.[1] || f.kind, { kind: '' }]);
+  return out;
+}
+
+const Row = ({ label, children, hint }) => (
+  <div style={{ padding: '10px 0', borderTop: '1px solid var(--line)' }}>
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 7 }}>
+      <b style={{ fontSize: 13.5 }}>{label}</b>{hint && <span className="muted" style={{ fontSize: 12 }}>{hint}</span>}
+    </div>
+    {children}
+  </div>);
+const Pick = ({ opts, value, set }) => (
+  <div className="chips wrap" style={{ gap: 6 }}>{opts.map(([v, l]) => <button key={String(v)} className={`chip sm ${String(value) === String(v) ? 'on' : ''}`} onClick={() => set(v)}>{l}</button>)}</div>);
+
+/**
+ * Everything you can narrow the list by, on the home screen. Collapses to a summary row.
+ */
+export function FilterPanel({ f, setF, cat, setCat, counts, sort, setSort, open, setOpen, party, onParty, nearby, onNearby, hasFrom }) {
+  const set = (patch) => setF({ ...f, ...patch });
+  const active = activeFilters(f);
+  const showFlights = cat === 'all' || cat === 'flight';
+  const showHotels = cat === 'all' || cat === 'hotel';
+  const showEvents = cat === 'all' || cat === 'event' || cat === 'free';
+  const [maxText, setMaxText] = useState(f.maxprice);
+  useEffect(() => setMaxText(f.maxprice), [f.maxprice]);
+
+  return (<>
+    {/* categories are always visible */}
+    <div className="chips">{CATS.filter((c) => c.id === 'all' || !counts || counts[c.id] > 0 || cat === c.id).map((c) => (
+      <button key={c.id} className={`chip ${cat === c.id ? 'on' : ''}`} onClick={() => setCat(c.id)}>{c.icon} {c.label}{counts?.[c.id] != null ? <span style={{ opacity: .55, fontWeight: 500 }}> {counts[c.id] > 999 ? '999+' : counts[c.id]}</span> : ''}</button>))}</div>
+
+    <div className="chips" style={{ paddingTop: 0, alignItems: 'center' }}>
+      <button className={`chip sm ${open ? 'on' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open}>
+        ⚙️ {open ? 'Hide filters' : 'Filters'}{active.length ? ` (${active.length})` : ''} {open ? '▴' : '▾'}</button>
+      {!open && active.map(([k, label, off]) => <button key={k} className="chip sm on" onClick={() => set(off)}>{label} ✕</button>)}
+      <button className="chip sm" onClick={onParty}>👤 {party}</button>
+      {!open && <select className="chip sm" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort" style={{ appearance: 'none', paddingRight: 11 }}>
+        {SORTS.map(([id, l]) => <option key={id} value={id}>{l}</option>)}</select>}
+    </div>
+
+    {open && (
+      <div className="card" style={{ margin: '0 16px 12px', padding: '4px 14px 12px' }}>
+        <Row label="Sort by"><Pick opts={SORTS} value={sort} set={setSort} /></Row>
+
+        <Row label="When" hint={f.datefrom || f.dateto ? <button className="muted" onClick={() => set({ datefrom: '', dateto: '' })}>Clear</button> : 'Any time'}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 8 }}>
+            <label className="muted" style={{ fontSize: 12 }}>Leave / start on or after
+              <input className="input" type="date" min={today()} value={f.datefrom} onChange={(e) => set({ datefrom: e.target.value, dateto: f.dateto && e.target.value > f.dateto ? '' : f.dateto })} style={{ marginTop: 4, padding: '8px 10px' }} /></label>
+            <label className="muted" style={{ fontSize: 12 }}>Back / end by
+              <input className="input" type="date" min={f.datefrom || today()} value={f.dateto} onChange={(e) => set({ dateto: e.target.value })} style={{ marginTop: 4, padding: '8px 10px' }} /></label>
+          </div>
+        </Row>
+
+        <Row label="Max price" hint={cat === 'flight' ? 'per person' : cat === 'hotel' ? 'whole stay' : 'flights per person, hotels whole stay'}>
+          <Pick opts={PRICES} value={PRICES.some((p) => p[0] === f.maxprice) ? f.maxprice : 'custom'} set={(v) => set({ maxprice: v })} />
+          <input className="input" inputMode="numeric" placeholder="Or type an amount" value={maxText} style={{ marginTop: 8, padding: '8px 10px' }}
+            onChange={(e) => setMaxText(e.target.value.replace(/[^\d]/g, ''))} onBlur={() => set({ maxprice: maxText })} onKeyDown={(e) => e.key === 'Enter' && set({ maxprice: maxText })} />
+        </Row>
+
+        <Row label="How much cheaper than usual" hint="vs. other dates & similar options">
+          <Pick opts={DISCS} value={f.mindisc} set={(v) => set({ mindisc: v })} />
+        </Row>
+
+        <Row label="Only show things with a price"><div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span className="muted">Hide events whose seller doesn’t share prices</span><Switch on={f.priced} onChange={(v) => set({ priced: v })} /></div></Row>
+
+        {showFlights && <>
+          <Row label="✈️ Flights">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}><span>Nonstop only</span><Switch on={f.nonstop} onChange={(v) => set({ nonstop: v })} /></div>
+            {hasFrom && <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}><span>Include nearby airports</span><Switch on={nearby} onChange={onNearby} /></div>}
+            <Pick opts={TRIPS} value={f.trip} set={(v) => set({ trip: v, nights: v === 'ow' ? '' : f.nights })} />
+            {f.trip !== 'ow' && <div style={{ marginTop: 8 }}><Pick opts={NIGHTS} value={f.nights} set={(v) => set({ nights: v })} /></div>}
+          </Row>
+        </>}
+        {showHotels && <Row label="🏨 Hotel stars"><Pick opts={STARS} value={f.stars} set={(v) => set({ stars: v })} /></Row>}
+        {showEvents && <Row label="🎟️ Kind of event"><Pick opts={KINDS} value={f.kind} set={(v) => set({ kind: v })} /></Row>}
+
+        <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+          <button className="btn ghost sm" style={{ flex: 1 }} disabled={!active.length} onClick={() => setF(NO_FILTERS)}>Reset filters</button>
+          <button className="btn sm" style={{ flex: 1 }} onClick={() => setOpen(false)}>Done</button>
+        </div>
+      </div>)}
+  </>);
+}

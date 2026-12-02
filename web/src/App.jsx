@@ -46,7 +46,7 @@ export default function App() {
   useEffect(() => { navigator.clearAppBadge?.().catch(() => {}); }, [path]);
   const toastUpdated = useToast();
   useEffect(() => { try { if (sessionStorage.getItem('esplora_updated')) { sessionStorage.removeItem('esplora_updated'); setTimeout(() => toastUpdated('✨ Esplora updated to the latest version'), 600); } } catch {} }, []); // eslint-disable-line
-  useEffect(() => { if (me && !localStorage.getItem('esplora_seen_guide')) { setHelp(true); localStorage.setItem('esplora_seen_guide', '1'); } }, [me]);
+  useEffect(() => { if (me && !localStorage.getItem('esplora_seen_guide2')) { setHelp(true); localStorage.setItem('esplora_seen_guide2', '1'); } }, [me]);
 
   if (booting) return <div className="auth"><div className="skel" /></div>;
   if (!me) return <Auth onDone={refreshMe} />;

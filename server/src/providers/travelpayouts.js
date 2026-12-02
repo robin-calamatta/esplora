@@ -25,8 +25,24 @@ function toDeal(f, month, currency, oneWay = false, nearbyOf = null) {
 }
 
 /** Cheapest fares for specific origin→destination pairs over the next few months (used by trip search). */
-async function searchRoutes(routes, months) {
+async function searchRoutes(routes, months, depart, ret) {
   const out = [];
+  if (depart) {
+    // exact dates picked on the home screen (plus the whole month around them, for flexible travellers)
+    for (const r of routes) {
+      for (const [dep, back, oneWay] of [[depart, ret, !ret], [depart.slice(0, 7), ret ? ret.slice(0, 7) : null, !ret]]) {
+        const q = new URLSearchParams({ origin: r.origin, destination: r.destination, departure_at: dep, currency: (r.currency || 'cad').toLowerCase(),
+          sorting: 'price', unique: 'false', one_way: String(oneWay), limit: '15', token: config.keys.travelpayouts });
+        if (back) q.set('return_at', back);
+        try {
+          const json = await getJSON(`https://api.travelpayouts.com/aviasales/v3/prices_for_dates?${q}`);
+          for (const f of json?.data || []) out.push(toDeal(f, depart.slice(0, 7), r.currency, oneWay));
+        } catch (e) { console.warn(`[travelpayouts] ${r.origin}-${r.destination} ${dep}: ${e.message}`); }
+        await sleep(250);
+      }
+    }
+    return out;
+  }
   for (const r of routes) {
     for (let i = 0; i < months; i++) {
       const d = new Date(); d.setMonth(d.getMonth() + i); const month = ymd(d).slice(0, 7);
@@ -49,7 +65,7 @@ export default {
   label: 'Aviasales (Travelpayouts)',
   enabled: () => !!config.keys.travelpayouts,
   async fetch(opts = {}) {
-    if (opts.routes) return searchRoutes(opts.routes, opts.months || 4);
+    if (opts.routes) return searchRoutes(opts.routes, opts.months || 4, opts.depart, opts.ret);
     const { airports, routes } = targets();
     const out = [];
     // Cheapest fares to ANYWHERE: from each home airport plus big airports nearby (e.g. YYZ → also YHM, BUF),

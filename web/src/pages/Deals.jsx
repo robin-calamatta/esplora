@@ -3,13 +3,16 @@ import { get, post, CATS, pushSupport, pushEnabled, enablePush, money, autoLocat
 import { DealCard, Skeleton, Empty, useAsync, useRouter, useToast, Sheet, LoadBar, useSticky } from '../components.jsx';
 import { TopBar, useApp } from '../App.jsx';
 import TravellersSheet, { partyLabel } from './Travellers.jsx';
-
-const SORTS = [['foryou', '✨ Best for you'], ['score', '📉 Biggest price drops'], ['price', '💲 Lowest price'], ['soon', '📅 Soonest'], ['new', '🆕 Just found']];
+import { FilterPanel, NO_FILTERS, filterParams, activeFilters } from './Filters.jsx';
 
 export default function Deals({ mode }) {
   const { me, openDeal, live } = useApp(); const { go } = useRouter();
   const [cat, setCat] = useSticky('esplora_cat', 'all'); const [sort, setSort] = useSticky('esplora_sort', 'foryou'); const [q, setQ] = useState('');
   const [posting, setPosting] = useState(false);
+  const [fRaw, setF] = useSticky('esplora_filters', NO_FILTERS); const f = { ...NO_FILTERS, ...fRaw };
+  const [fOpen, setFOpen] = useSticky('esplora_filters_open', true);
+  const [partyOpen, setPartyOpen] = useState(false);
+  const toast = useToast();
   const free = mode === 'free';
   const p = me.prefs;
   const storeKey = free ? 'esplora_loc_free2' : 'esplora_loc';
@@ -21,9 +24,17 @@ export default function Deals({ mode }) {
   const setTrip = (t) => { setTripState(t); try { localStorage.setItem('esplora_trip', JSON.stringify(t)); } catch {} };
   const [searching, setSearching] = useState(null);
   const lp = free ? locParams(loc) : tripParams(tripNow);
+  const fp = free ? '' : filterParams(f);
   const [counts, setCounts] = useState(null);
-  useEffect(() => { if (!free) get(`/deals/categories?x=1${lp}`).then(setCounts).catch(() => setCounts(null)); }, [free, lp, live]);
-  useEffect(() => { if (counts && cat !== 'all' && !counts[cat]) setCat('all'); }, [counts]); // eslint-disable-line
+  useEffect(() => { if (!free) get(`/deals/categories?x=1${lp}${fp}`).then(setCounts).catch(() => setCounts(null)); }, [free, lp, fp, live]);
+  // Check live prices for a destination (and the picked dates) right away
+  const liveSearch = async (t, ff) => {
+    if (!(t.to?.kind === 'city' || t.to?.kind === 'country')) return;
+    setSearching(t.to.name);
+    try { await post('/trip/search', { from: t.from?.code, to: t.to, ...(ff.datefrom ? { depart: ff.datefrom } : {}), ...(ff.dateto ? { ret: ff.dateto } : {}) }); } catch { /* list still shows what we have */ }
+    setSearching(null); reload();
+  };
+  const setFilters = (nf) => { const datesChanged = nf.datefrom !== f.datefrom || nf.dateto !== f.dateto; setF(nf); if (datesChanged && nf.datefrom) liveSearch(tripNow, nf); };
 
   const { data, loading, stale, reload, refresh } = useAsync(async () => {
     if (free) {
@@ -31,12 +42,10 @@ export default function Deals({ mode }) {
       const seen = new Set(); const deals = [...a, ...b].filter((d) => !seen.has(d.id) && seen.add(d.id));
       return { deals, tickets: t };
     }
-    if (sort === 'foryou' && !q) {
-      const d = await get(`/deals/for-you?x=1${lp}`);
-      return { deals: cat === 'all' ? d : d.filter((x) => x.category === cat || (cat === 'free' && x.is_free)) };
-    }
-    return { deals: await get(`/deals?category=${cat}&sort=${sort === 'foryou' ? 'score' : sort}${q ? `&q=${encodeURIComponent(q)}` : ''}${lp}`) };
-  }, [free, cat, sort, q, lp]);
+    const qs = `${q ? `&q=${encodeURIComponent(q)}` : ''}${lp}${fp}`;
+    if (sort === 'foryou') return { deals: await get(`/deals/for-you?category=${cat}${qs}`) };
+    return { deals: await get(`/deals?category=${cat}&sort=${sort}&limit=60${qs}`) };
+  }, [free, cat, sort, q, lp, fp]);
   // live updates (new alerts etc.) refresh quietly in the background instead of flashing the list
   const firstLive = useRef(true);
   useEffect(() => { if (firstLive.current) { firstLive.current = false; return; } refresh(); }, [live]); // eslint-disable-line
@@ -44,9 +53,8 @@ export default function Deals({ mode }) {
   useEffect(() => { const t = setInterval(refresh, 120000); return () => clearInterval(t); }, [refresh]);
 
   return (<>
-    <TopBar title={free ? 'Free near you' : <span className="logo"><i>🧭</i>Esplora</span>}>
-      {!free && <button className="iconbtn" onClick={() => setQ(prompt('Search deals (city, artist, airline…)', q) ?? q)}>🔎</button>}
-    </TopBar>
+    <TopBar title={free ? 'Free near you' : <span className="logo"><i>🧭</i>Esplora</span>} />
+    {!free && <SearchBox value={q} onChange={setQ} />}
 
     {!p.city && !p.home_airport && (
       <LocateHero onDone={reload} />
@@ -59,23 +67,15 @@ export default function Deals({ mode }) {
         {loc.type !== 'anywhere' && <button className="chip sm" onClick={() => setLoc({ type: 'anywhere' })}>Clear ✕</button>}
       </div>
     ) : (
-      <TripBar trip={tripNow} prefs={p} searching={searching} onParty={() => reload()} onChange={async (t) => {
-        setTrip(t);
-        if (t.to.kind === 'city' || t.to.kind === 'country') {
-          setSearching(t.to.name);
-          try { await post('/trip/search', { from: t.from?.code, to: t.to }); } catch { /* list still shows what we have */ }
-          setSearching(null); reload();
-        }
-      }} />
+      <TripBar trip={tripNow} prefs={p} searching={searching} onChange={(t) => { setTrip(t); liveSearch(t, f); }} />
     )}
     {searching && <div className="banner" style={{ background: 'var(--brand-soft)' }}><div className="spinner" style={{ width: 20, height: 20, margin: 0, borderWidth: 2 }} />
       <div><b>Checking live prices for {searching}…</b>Flights, hotels and events. This can take up to 30 seconds.</div></div>}
-    {!free && <>
-      <div className="chips">{CATS.filter((c) => c.id === 'all' || !counts || counts[c.id] > 0).map((c) => (
-        <button key={c.id} className={`chip ${cat === c.id ? 'on' : ''}`} onClick={() => setCat(c.id)}>{c.icon} {c.label}{counts?.[c.id] ? <span style={{ opacity: .55, fontWeight: 500 }}> {counts[c.id] > 999 ? '999+' : counts[c.id]}</span> : ''}</button>))}</div>
-      <div className="chips" style={{ paddingTop: 0 }}>{SORTS.map(([id, l]) => <button key={id} className={`chip sm ${sort === id ? 'on' : ''}`} onClick={() => setSort(id)}>{l}</button>)}
-        {q && <button className="chip sm on" onClick={() => setQ('')}>“{q}” ✕</button>}</div>
-    </>}
+    {!free && <FilterPanel f={f} setF={setFilters} cat={cat} setCat={setCat} counts={counts} sort={sort} setSort={setSort} open={fOpen} setOpen={setFOpen}
+      party={partyLabel(p)} onParty={() => setPartyOpen(true)} hasFrom={!!tripNow.from?.code} nearby={!!tripNow.from?.nearby}
+      onNearby={(v) => setTrip({ ...tripNow, from: { ...tripNow.from, nearby: v } })} />}
+    <TravellersSheet open={partyOpen} onClose={() => setPartyOpen(false)} onSaved={() => {
+      reload(); toast('Re-checking hotel prices for your group…'); setTimeout(() => refresh(), 30000); }} />
 
     {free && <div className="banner" style={{ background: 'var(--brand-soft)' }}><span style={{ fontSize: 24 }}>🎁</span>
       <div style={{ flex: 1 }}><b>Know about something free?</b>Post it so friends and neighbours see it.</div>
@@ -85,7 +85,8 @@ export default function Deals({ mode }) {
     {loading && (!data || stale) ? <Skeleton /> : (<>
       {data?.deals.length === 0 && (free
         ? <Empty e="🌤️">Nothing free {loc.type === 'near' ? `within ${p.radius_km} km` : 'here'} yet. Esplora keeps checking. Try 🌍 Anywhere or another place.</Empty>
-        : <Empty e="🧭">{sort === 'foryou' ? <>Nothing matches your settings here yet.<br /><button className="btn soft sm" style={{ marginTop: 10 }} onClick={() => setSort('price')}>Show everything by lowest price</button></> : 'No deals here right now. Try another destination or category.'}</Empty>)}
+        : <Empty e="🧭">{activeFilters(f).length ? <>Nothing matches these filters.<br /><button className="btn soft sm" style={{ marginTop: 10 }} onClick={() => setF(NO_FILTERS)}>Reset filters</button></>
+          : sort === 'foryou' ? <>Nothing matches your settings here yet.<br /><button className="btn soft sm" style={{ marginTop: 10 }} onClick={() => setSort('price')}>Show everything by lowest price</button></> : 'No deals here right now. Try another destination or category.'}</Empty>)}
       {data?.deals.map((d) => <DealCard key={d.id} d={d} onOpen={openDeal} />)}
       {free && data?.tickets?.length > 0 && (<>
         <div className="section-h"><h2>Free tickets from people</h2><button className="muted" onClick={() => go('/tickets')}>See all</button></div>
@@ -129,7 +130,17 @@ function useGeoSearch(q) {
   return res;
 }
 
-function TripBar({ trip, prefs, onChange, searching, onParty }) {
+function SearchBox({ value, onChange }) {
+  const [t, setT] = useState(value);
+  useEffect(() => setT(value), [value]);
+  useEffect(() => { const x = setTimeout(() => { if (t !== value) onChange(t.trim()); }, 450); return () => clearTimeout(x); }, [t]); // eslint-disable-line
+  return (<div style={{ margin: '0 16px 10px', position: 'relative' }}>
+    <input className="input" type="search" placeholder="🔎 Search a city, artist, team, hotel, airline…" value={t} onChange={(e) => setT(e.target.value)} style={{ paddingRight: 36 }} />
+    {t && <button aria-label="Clear search" onClick={() => { setT(''); onChange(''); }} style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--ink-3)' }}>✕</button>}
+  </div>);
+}
+
+function TripBar({ trip, prefs, onChange, searching }) {
   const [which, setWhich] = useState(null);
   const [fromName, setFromName] = useState(trip.from?.label || '');
   useEffect(() => { if (trip.from?.code && !trip.from.label) get(`/airports/info?code=${trip.from.code}`).then((i) => setFromName(i.label)).catch(() => {}); else setFromName(trip.from?.label || ''); }, [trip.from?.code]); // eslint-disable-line
@@ -148,12 +159,6 @@ function TripBar({ trip, prefs, onChange, searching, onParty }) {
         <div style={{ fontWeight: 700, fontSize: 14.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{searching ? '…' : toText}</div>
       </button>
     </div>
-    <div className="chips" style={{ paddingTop: 0, paddingBottom: 8 }}>
-      <button className="chip sm" onClick={() => setWhich('party')}>👤 {partyLabel(prefs)} ▾</button>
-      {trip.from?.code && <button className={`chip sm ${trip.from.nearby ? 'on' : ''}`} onClick={() => onChange({ ...trip, from: { ...trip.from, nearby: !trip.from.nearby } })}>
-        {trip.from.nearby ? '✓ ' : '＋ '}Nearby airports too</button>}
-    </div>
-    <TravellersSheet open={which === 'party'} onClose={() => setWhich(null)} onSaved={onParty} />
     <FromPicker open={which === 'from'} onClose={() => setWhich(null)} prefs={prefs} onPick={(from) => { setWhich(null); onChange({ ...trip, from }); }} />
     <ToPicker open={which === 'to'} onClose={() => setWhich(null)} prefs={prefs} onPick={(t) => { setWhich(null); onChange({ ...trip, to: t }); }} />
   </>);

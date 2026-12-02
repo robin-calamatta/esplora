@@ -4,11 +4,11 @@ import { z } from 'zod';
 import { db, J } from '../db.js';
 import { sign, requireAuth, publicUser } from '../auth.js';
 import { vapidPublicKey, notify, attachStream } from '../notify.js';
-import { wrap, parse, bad } from './helpers.js';
+import { wrap, parse, bad, clearParty, partyFor } from './helpers.js';
 import { config } from '../config.js';
 import { verifyGoogleCredential, userFromGoogle } from '../google.js';
 import { nearestAirport, currencyFor } from '../airports.js';
-import { kickSoon } from '../engine/scheduler.js';
+import { kickSoon, refreshForParty } from '../engine/scheduler.js';
 
 const r = Router();
 const COLORS = ['#ff6b4a', '#2fb5a3', '#6c63ff', '#f5a524', '#e8508f', '#2d9cdb', '#7bc96f'];
@@ -119,6 +119,10 @@ r.put('/prefs', (req, res) => {
     db.prepare(`UPDATE prefs SET ${cols.map((c) => `${c}=?`).join(',')} WHERE user_id=?`).run(...vals, req.user.id);
   }
   fillLocationDefaults(req.user.id, { airport: true });
+  if (cols.includes('adults') || cols.includes('children')) {
+    clearParty(req.user.id);
+    refreshForParty(db.prepare('SELECT * FROM prefs WHERE user_id=?').get(req.user.id), partyFor(req.user.id)).catch(() => {});
+  }
   if (cols.some((c) => ['lat', 'lon', 'city', 'home_airport', 'radius_km', 'destinations', 'anywhere'].includes(c))) kickSoon();
   res.json({ prefs: prefsOut(db.prepare('SELECT * FROM prefs WHERE user_id=?').get(req.user.id)) });
 });

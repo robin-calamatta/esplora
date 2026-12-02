@@ -84,14 +84,40 @@ export function priceNote(d) {
   return d.link && !d.link_is_search ? 'See price on site' : 'Price not listed';
 }
 
+const people = (pt) => (pt ? pt.adults + (pt.children?.length || 0) : 1);
+const groupText = (pt) => { const a = pt.adults, k = pt.children?.length || 0; return `${a} adult${a > 1 ? 's' : ''}${k ? ` + ${k} child${k > 1 ? 'ren' : ''}` : ''}`; };
+
+/** "−38%" with what it's compared to, or "+12% above usual" */
+export function SaveBadge({ d, long }) {
+  if (d.is_free || d.save_pct == null) return null;
+  const vs = { route: 'vs other dates', 'city-stars': 'vs similar hotels', city: 'vs hotels nearby', tickets: 'vs average ticket', history: 'vs usual price' }[d.save_basis] || 'vs usual';
+  if (d.save_pct >= 3) return <span className="badge save">−{d.save_pct}%{long ? ` ${vs}` : ''}</span>;
+  if (d.save_pct <= -10) return <span className="badge gray">+{-d.save_pct}% {long ? vs : 'above usual'}</span>;
+  return long ? <span className="badge gray">About usual</span> : null;
+}
+
+/** Small line under the price: per person / group total / who a hotel price is for */
+export function PriceFor({ d }) {
+  if (d.is_free || d.price == null) return null;
+  const pt = d.party || { adults: 1, children: [] };
+  if (d.category === 'hotel') {
+    const n = d.meta?.nights;
+    if (d.price_for && d.party_match === false) return <span className="pricefor warn">Price for {groupText(d.price_for)}{n ? `, ${n} nights` : ''} · tap to check yours</span>;
+    return <span className="pricefor">Total for {groupText(pt)}{n ? `, ${n} night${n > 1 ? 's' : ''}` : ''}</span>;
+  }
+  if (d.category === 'flight') return <span className="pricefor">per person{d.group_total ? ` · ≈ ${money(d.group_total, d.currency)} for ${people(pt)}` : ''}</span>;
+  if (d.category === 'event') return <span className="pricefor">per ticket{d.group_total ? ` · ≈ ${money(d.group_total, d.currency)} for ${people(pt)}` : ''}</span>;
+  return null;
+}
+
 export function PriceTag({ d, big }) {
   if (d.is_free) return <span className="price" style={{ color: 'var(--mint)', fontSize: big ? 30 : undefined }}>FREE</span>;
   if (d.price == null) return <span className="badge gray" style={big ? { fontSize: 14, padding: '6px 10px' } : undefined}>{priceNote(d)}</span>;
+  const was = d.typical_price && d.save_pct >= 3 ? d.typical_price : null;
   return (<>
     {d.date_count > 1 && !big && <span className="muted" style={{ fontSize: 12, marginRight: -2 }}>from</span>}
     <span className="price" style={{ fontSize: big ? 32 : undefined }}>{money(d.price, d.currency)}</span>
-    {d.category === 'flight' && !big && <span className="muted" style={{ fontSize: 11.5 }}>/person</span>}
-    {d.baseline > d.price * 1.05 && <span className="was">{money(d.baseline, d.currency)}</span>}
+    {was && <span className="was">{money(was, d.currency)}</span>}
   </>);
 }
 
@@ -99,14 +125,17 @@ export function DealCard({ d, onOpen }) {
   const open = () => onOpen?.(d);
   return (
     <div className="card deal" role="button" tabIndex={0} onClick={open} onKeyDown={(e) => (e.key === 'Enter' ? open() : null)} style={{ cursor: 'pointer' }}>
-      <div className="thumb" style={d.image ? { backgroundImage: `url(${d.image})` } : undefined}>{!d.image && catIcon(d.is_free ? 'free' : d.category)}</div>
+      <div className="thumb" style={d.image ? { backgroundImage: `url("${d.image}")` } : undefined}>
+        {!d.image && catIcon(d.is_free ? 'free' : d.category)}
+        {d.image && <span className="thumb-ic">{catIcon(d.is_free ? 'free' : d.category)}</span>}
+      </div>
       <div className="body">
         <div className="t">{d.title}</div>
         <div className="s">{[d.subtitle, d.starts_at && d.category === 'event' ? shortDate(d.starts_at) : null].filter(Boolean).join(' · ')}</div>
         {d.reason && <div className="reason">✓ {d.reason}</div>}
         <div className="row">
           <PriceTag d={d} />
-          {!d.is_free && d.discount_pct >= 15 && <span className="badge">−{d.discount_pct}%</span>}
+          <SaveBadge d={d} />
           {d.date_count > 1 && <span className="badge gold">📅 {d.date_count} dates</span>}
           {d.claimed_count > 0 && <span className="badge mint">{d.claimed_count} grabbed</span>}
           {d.source === 'community' && <span className="badge gold">Community</span>}
@@ -115,6 +144,7 @@ export function DealCard({ d, onOpen }) {
             style={{ marginLeft: 'auto', background: d.link_is_search ? 'var(--line)' : 'var(--brand)', color: d.link_is_search ? 'var(--ink-2)' : '#fff', padding: '5px 9px' }}>
             {d.link_is_search ? 'Search ↗' : 'Open deal ↗'}</a>}
         </div>
+        <PriceFor d={d} />
       </div>
     </div>
   );

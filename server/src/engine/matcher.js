@@ -1,6 +1,7 @@
 import { db, J } from '../db.js';
 import { notify } from '../notify.js';
 import { nearbyAirports } from '../airports.js';
+import { savingFor } from './typical.js';
 
 export const km = (a, b, c, d) => {
   const R = 6371, t = (x) => (x * Math.PI) / 180;
@@ -60,14 +61,17 @@ export function matchReason(deal, p, watches = [], { browse = false, anyPlace = 
   const genreHit = genres.find((g) => p.genres.some((pg) => g.includes(pg) || pg.includes(g)));
   const kwHit = p.keywords.find((k) => text.includes(k));
   const cap = p.max_prices?.[deal.category];
-  const cheapEnough = deal.is_free || deal.discount_pct >= p.min_discount || (cap && deal.price != null && deal.price <= cap);
+  const sv = deal.save_pct !== undefined ? { pct: deal.save_pct, basis: deal.save_basis } : savingFor(deal);
+  const pct = Math.max(0, sv?.pct || 0);
+  const why = pct ? `${pct}% below ${sv.basis === 'route' ? 'usual for this route' : sv.basis?.startsWith('city') ? 'similar hotels' : sv.basis === 'tickets' ? 'the average ticket' : 'normal'}` : null;
+  const cheapEnough = deal.is_free || (pct > 0 && pct >= p.min_discount) || (cap && deal.price != null && deal.price <= cap);
   if (!cheapEnough) {
     // Browsing "For you" shows everything that fits your settings (cheapest/best first); alerts still need a real deal
     if (!browse) return null;
     if (kwHit) return `Matches “${kwHit}”`;
     if (genreHit) return `You like ${genreHit}`;
     if (LOCAL.has(deal.category)) return 'Near you';
-    return deal.discount_pct > 0 ? `${deal.discount_pct}% below normal` : 'Fits your settings';
+    return why || 'Fits your settings';
   }
 
   if (deal.is_free && !p.notify_free) return null;
@@ -76,7 +80,7 @@ export function matchReason(deal, p, watches = [], { browse = false, anyPlace = 
   if (kwHit) return `Matches “${kwHit}”`;
   if (genreHit) return `You like ${genreHit}`;
   if (deal.is_free) return 'Free near you';
-  return `${deal.discount_pct}% below normal`;
+  return why || 'Under your max price';
 }
 
 function inWindow(deal, from, to) {

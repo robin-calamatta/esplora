@@ -14,6 +14,7 @@ export default {
       const q = new URLSearchParams({ apikey: config.keys.ticketmaster, size: '100', sort: 'date,asc' });
       if (p.lat != null) { q.set('latlong', `${p.lat},${p.lon}`); q.set('radius', String(Math.min(p.radius_km, 300))); q.set('unit', 'km'); }
       else q.set('city', p.city);
+      if (opts.checkin) { q.set('startDateTime', `${opts.checkin}T00:00:00Z`); q.set('endDateTime', `${opts.checkout || opts.checkin}T23:59:59Z`); }
       const json = await getJSON(`https://app.ticketmaster.com/discovery/v2/events.json?${q}`);
       for (const e of json?._embedded?.events || []) {
         const venue = e._embedded?.venues?.[0];

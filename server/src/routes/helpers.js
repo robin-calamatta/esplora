@@ -1,5 +1,7 @@
 import { db, J } from '../db.js';
 import { airportLabel, cityOf } from '../airports.js';
+import { savingFor } from '../engine/typical.js';
+import { imageFor } from '../engine/images.js';
 
 export const areFriends = (a, b) => !!db.prepare(`SELECT 1 FROM friendships WHERE status='accepted' AND
   ((requester_id=? AND addressee_id=?) OR (requester_id=? AND addressee_id=?))`).get(a, b, b, a);
@@ -12,6 +14,7 @@ export const isMember = (gid, uid) => !!db.prepare(`SELECT 1 FROM group_members 
 const enc = encodeURIComponent;
 
 const partyCache = new Map();
+export const clearParty = (uid) => partyCache.delete(uid);
 export function partyFor(uid) {
   if (!uid) return { adults: 1, children: [] };
   const hit = partyCache.get(uid);
@@ -77,20 +80,35 @@ export function bookingLink(d, pt = { adults: 1, children: [] }) {
   return { link: `https://www.google.com/search?q=${enc(`${d.title} ${city}`.trim())}`, link_label: 'Search this deal', link_is_search: true };
 }
 
-/** Rough total for the group (flight prices are per adult; infants on lap are usually ~10%). Labelled as an estimate in the app. */
+/** Rough total for the group. Flights: per-person fare × seats (lap infants ~10%). Events: one ticket each. Labelled as an estimate. */
 function groupEstimate(d, pt) {
-  if (d.category !== 'flight' || d.price == null) return null;
-  const infants = pt.children.filter((a) => a < 2).length, kids = pt.children.length - infants;
-  if (pt.adults === 1 && !pt.children.length) return null;
-  return Math.round(d.price * (pt.adults + kids) + d.price * 0.1 * infants);
+  if (d.price == null || d.is_free) return null;
+  const people = pt.adults + pt.children.length;
+  if (people < 2) return null;
+  if (d.category === 'flight') {
+    const infants = pt.children.filter((a) => a < 2).length, kids = pt.children.length - infants;
+    return Math.round(d.price * (pt.adults + kids) + d.price * 0.1 * infants);
+  }
+  if (d.category === 'event') return Math.round(d.price * people);
+  return null;
+}
+/** Hotels: is this price for the same group as the person's? */
+function hotelParty(d, pt, meta) {
+  if (d.category !== 'hotel') return {};
+  const a = meta.guests || 2, k = meta.children || 0;
+  return { price_for: { adults: a, children: k }, party_match: a === pt.adults && k === pt.children.length };
 }
 
 export function dealOut(d, uid) {
   if (!d) return null;
   const pt = partyFor(uid);
+  const meta = typeof d.meta === 'string' ? J.parse(d.meta, {}) : d.meta || {};
+  const save = d._save !== undefined ? d._save : savingFor(d);
+  const { _save, ...rest } = d;
   return {
-    ...d, ...bookingLink(d, pt), party: pt, group_total: groupEstimate(d, pt), audience: J.parse(d.audience, []), genres: J.parse(d.genres, []), tags: J.parse(d.tags, []),
-    meta: J.parse(d.meta, {}),
+    ...rest, ...bookingLink(d, pt), party: pt, group_total: groupEstimate(d, pt), audience: J.parse(d.audience, []), genres: J.parse(d.genres, []), tags: J.parse(d.tags, []),
+    meta, image: imageFor(d), ...hotelParty(d, pt, meta),
+    save_pct: save?.pct ?? null, typical_price: save?.typical ?? null, save_basis: save?.basis ?? null,
     ...(d.origin ? { origin_city: cityOf(d.origin), origin_label: airportLabel(d.origin) } : {}),
     ...(d.destination ? { destination_city: cityOf(d.destination), destination_label: airportLabel(d.destination) } : {}),
     is_free: !!d.is_free, is_sample: !!d.is_sample,

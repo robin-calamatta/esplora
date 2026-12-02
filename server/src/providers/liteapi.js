@@ -15,7 +15,8 @@ export default {
     const partyKey = `${party.adults}a${party.children.join('-')}`;
     const out = [];
     for (const p of places.filter((x) => x.city && x.country)) {
-      const checkin = ymd(addDays(14)); const checkout = ymd(addDays(16));
+      const checkin = opts.checkin || ymd(addDays(14)); const checkout = opts.checkout || ymd(addDays(16));
+      const nights = Math.max(1, Math.round((new Date(checkout) - new Date(checkin)) / 864e5));
       const list = await getJSON(`https://api.liteapi.travel/v3.0/data/hotels?countryCode=${encodeURIComponent(p.country)}&cityName=${encodeURIComponent(p.city)}&limit=40`, { headers: H() });
       const hotels = list?.data || [];
       if (!hotels.length) continue;
@@ -32,12 +33,12 @@ export default {
         const suggested = rate?.retailRate?.suggestedSellingPrice?.[0]?.amount;
         if (!total) continue;
         out.push({
-          source: 'liteapi', external_id: `${h.id}-${checkin}-${partyKey}`, price_key: `hotel:${h.id}:${partyKey}`,
-          category: 'hotel', title: h.name, subtitle: [h.stars ? `${'★'.repeat(Math.round(h.stars))}` : '', p.city, `${new Date(checkin + 'T12:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })} · 2 nights`].filter(Boolean).join(' · '),
+          source: 'liteapi', external_id: `${h.id}-${checkin}-${nights}n-${partyKey}`, price_key: `hotel:${h.id}:${partyKey}:${nights}n`,
+          category: 'hotel', title: h.name, subtitle: [h.stars ? `${'★'.repeat(Math.round(h.stars))}` : '', p.city, `${new Date(checkin + 'T12:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })} · ${nights} night${nights > 1 ? 's' : ''}`].filter(Boolean).join(' · '),
           image: h.main_photo || h.thumbnail, price: Number(total), original_price: suggested ? Number(suggested) : null,
           currency: p.currency || 'CAD', city: p.city, country: p.country, lat: h.latitude, lon: h.longitude,
           starts_at: checkin, ends_at: checkout, url: '', audience: [],
-          meta: { stars: h.stars || null, rating: h.rating || null, address: h.address || null, nights: 2, guests: party.adults, children: party.children.length, board: rate?.boardName || null,
+          meta: { hotel_id: h.id, stars: h.stars || null, rating: h.rating || null, address: h.address || null, nights, guests: party.adults, children: party.children.length, board: rate?.boardName || null,
             refundable: rate?.cancellationPolicies?.refundableTag ? rate.cancellationPolicies.refundableTag === 'RFN' : null },
         });
       }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { get, post, del, catIcon, shortDate, money } from '../api.js';
-import { Sheet, PriceTag, Sparkline, Avatar, useToast, priceNote } from '../components.jsx';
+import { Sheet, PriceTag, Sparkline, Avatar, useToast, priceNote, SaveBadge, PriceFor } from '../components.jsx';
 
 const longDate = (s) => s ? new Date(s.length === 10 ? s + 'T12:00' : s).toLocaleDateString('en-CA', { weekday: 'short', month: 'long', day: 'numeric', year: 'numeric' }) : '';
 const timeOf = (s) => s && s.length > 10 ? new Date(s).toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' }) : '';
@@ -32,8 +32,11 @@ function Dates({ d, onPick }) {
 function Details({ d }) {
   const m = d.meta || {};
   const cur = d.currency || 'CAD';
-  const normal = d.is_free ? null : d.baseline && d.price && d.baseline > d.price * 1.03
-    ? `${money(d.baseline, cur)} (you save ${money(d.baseline - d.price, cur)})` : d.baseline ? 'About normal right now' : 'Still learning';
+  const basis = { route: 'other dates on this route', 'city-stars': 'similar hotels in this city', city: 'hotels in this city', tickets: 'the average ticket for this event', history: 'what Esplora has seen' }[d.save_basis] || 'usual';
+  const normal = d.is_free ? null : d.typical_price && d.price
+    ? (d.save_pct >= 3 ? `${money(d.typical_price, cur)} (you save ${money(d.typical_price - d.price, cur)}, based on ${basis})`
+      : d.save_pct <= -3 ? `${money(d.typical_price, cur)} (this is ${-d.save_pct}% more than ${basis})` : `About ${money(d.typical_price, cur)}, so this is a normal price`)
+    : 'Not enough prices to compare yet';
   let rows = [];
   if (d.category === 'flight' && d.origin) {
     const nights = m.nights ?? (d.starts_at && d.ends_at ? Math.round((new Date(d.ends_at) - new Date(d.starts_at)) / 864e5) : null);
@@ -53,7 +56,7 @@ function Details({ d }) {
       ['Hotel', d.title], ['Rating', m.stars ? `${'★'.repeat(Math.round(m.stars))} ${m.stars}-star` : ''], ['Where', [m.address, d.city].filter(Boolean).join(', ')],
       ['Check in', longDate(d.starts_at)], ['Check out', longDate(d.ends_at)],
       ['Price is for', `${nights || '?'} night${nights === 1 ? '' : 's'}, ${m.guests || 2} adult${(m.guests || 2) > 1 ? 's' : ''}${m.children ? ` + ${m.children} child${m.children > 1 ? 'ren' : ''}` : ''}, total in ${cur}`],
-      ['Your group', d.party && (d.party.adults !== (m.guests || 2) || d.party.children.length !== (m.children || 0)) ? 'This price is for a different group size. Tap “Check price” for yours.' : ''],
+      ['Your group', d.party_match === false ? `This price is for a different group. Esplora is re-checking for ${d.party.adults} adult${d.party.adults > 1 ? 's' : ''}${d.party.children.length ? ` + ${d.party.children.length} child${d.party.children.length > 1 ? 'ren' : ''}` : ''}; “Check price” opens Booking.com with your group filled in.` : ''],
       ['Per night', nights && d.price ? money(d.price / nights, cur) : ''], ['Meals', m.board || ''],
       ['Cancellation', m.refundable === true ? 'Free cancellation' : m.refundable === false ? 'Non-refundable' : ''],
       ['Normally', normal], ['Price checked', agoText(d.last_seen)],
@@ -63,7 +66,8 @@ function Details({ d }) {
     rows = [
       ['What', m.kind ? m.kind.replace(/^\w/, (c) => c.toUpperCase()) : ''], ['When', when ? `${longDate(when)}${timeOf(when) ? ` · ${timeOf(when)}` : ''}` : ''],
       ['Venue', m.venue || ''], ['Where', [m.address, d.city].filter(Boolean).join(', ') || d.city],
-      ['Tickets', d.is_free ? 'Free' : d.price != null ? `From ${money(d.price, cur)}${m.price_max ? ` up to ${money(m.price_max, cur)}` : ''}` : `${priceNote(d)}. Check the ticket site for the latest.`],
+      ['Tickets', d.is_free ? 'Free' : d.price != null ? `From ${money(d.price, cur)} each${m.price_max ? ` (up to ${money(m.price_max, cur)})` : ''}` : `${priceNote(d)}. Check the ticket site for the latest.`],
+      ['Your group', d.group_total ? `About ${money(d.group_total, cur)} for ${d.party.adults + d.party.children.length} tickets` : ''],
       ['On sale', m.onsale_at && new Date(m.onsale_at) > new Date() ? `${longDate(m.onsale_at)}${timeOf(m.onsale_at) ? ` · ${timeOf(m.onsale_at)}` : ''}` : ''],
       ['Presale', m.presale_at && new Date(m.presale_at) > new Date() ? longDate(m.presale_at) : ''],
       ['Tickets left', m.listings != null ? `${m.listings} listings` : ''], ['Normally', d.price != null ? normal : ''], ['Checked', agoText(d.last_seen)],
@@ -101,8 +105,9 @@ export default function DealSheet({ id, onClose }) {
       <h2>{d.title}</h2>
       <p className="muted" style={{ margin: '2px 0 12px' }}>{d.category === 'flight' && d.origin ? `${d.origin_city} (${d.origin}) to ${d.destination_city} (${d.destination}) · ${d.subtitle}` : d.subtitle}</p>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: 6 }}>
-        <PriceTag d={d} big />{!d.is_free && d.discount_pct > 0 && <span className="badge">−{d.discount_pct}% vs normal</span>}
+        <PriceTag d={d} big /><SaveBadge d={d} long />
       </div>
+      <div style={{ marginBottom: 8 }}><PriceFor d={d} /></div>
       {d.dates?.length > 1 && <Dates d={d} onPick={setCur} />}
       <Details d={d} />
       {!d.is_free && d.price != null && <div className="card" style={{ padding: 14, marginBottom: 12 }}><b style={{ fontSize: 14 }}>Price history</b><Sparkline points={d.history} currency={d.currency} /></div>}
