@@ -115,5 +115,9 @@ export function pruneDeals() {
   db.prepare(`DELETE FROM deals WHERE source!='community' AND (
       last_seen < datetime('now','-3 days') OR (expires_at IS NOT NULL AND expires_at < datetime('now','-1 day')))
     AND id NOT IN (SELECT deal_id FROM saved_deals) AND id NOT IN (SELECT deal_id FROM posts WHERE deal_id IS NOT NULL)`).run();
+  // hotel prices go stale fast and pile up (one row per hotel, date and group size): keep only today's
+  const h = db.prepare(`DELETE FROM deals WHERE category='hotel' AND source!='community' AND last_seen < datetime('now','-26 hours')
+    AND id NOT IN (SELECT deal_id FROM saved_deals) AND id NOT IN (SELECT deal_id FROM posts WHERE deal_id IS NOT NULL)`).run().changes;
+  if (h) console.log(`[engine] removed ${h} old hotel prices`);
   db.prepare(`DELETE FROM price_history WHERE observed_at < datetime('now','-120 days')`).run();
 }

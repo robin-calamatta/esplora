@@ -47,6 +47,15 @@ export function activeFilters(f) {
   return out;
 }
 
+// Phones show an empty box for a blank date input, so draw our own text on top
+const DateBox = ({ value, min, onChange }) => (
+  <div style={{ position: 'relative', marginTop: 4 }}>
+    <input className="input" type="date" min={min} value={value} onChange={(e) => onChange(e.target.value)}
+      style={{ padding: '8px 10px', color: value ? undefined : 'transparent' }} />
+    {!value && <span style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: 'var(--ink-2)', fontSize: 15 }}>📅 Pick a date</span>}
+    {value && <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', paddingLeft: 12, pointerEvents: 'none', background: 'var(--card)', borderRadius: 13, margin: 1, color: 'var(--ink)', fontWeight: 600, fontSize: 15 }}>📅 {fmtDay(value)}</span>}
+  </div>);
+
 const Row = ({ label, children, hint }) => (
   <div style={{ padding: '10px 0', borderTop: '1px solid var(--line)' }}>
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 7 }}>
@@ -90,9 +99,9 @@ export function FilterPanel({ f, setF, cat, setCat, counts, sort, setSort, open,
         <Row label="When" hint={f.datefrom || f.dateto ? <button className="muted" onClick={() => set({ datefrom: '', dateto: '' })}>Clear</button> : 'Any time'}>
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 8 }}>
             <label className="muted" style={{ fontSize: 12 }}>Leave / start on or after
-              <input className="input" type="date" min={today()} value={f.datefrom} onChange={(e) => set({ datefrom: e.target.value, dateto: f.dateto && e.target.value > f.dateto ? '' : f.dateto })} style={{ marginTop: 4, padding: '8px 10px' }} /></label>
+              <DateBox value={f.datefrom} min={today()} onChange={(v) => set({ datefrom: v, dateto: f.dateto && v > f.dateto ? '' : f.dateto })} /></label>
             <label className="muted" style={{ fontSize: 12 }}>Back / end by
-              <input className="input" type="date" min={f.datefrom || today()} value={f.dateto} onChange={(e) => set({ dateto: e.target.value })} style={{ marginTop: 4, padding: '8px 10px' }} /></label>
+              <DateBox value={f.dateto} min={f.datefrom || today()} onChange={(v) => set({ dateto: v })} /></label>
           </div>
         </Row>
 

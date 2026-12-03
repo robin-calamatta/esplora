@@ -142,8 +142,20 @@ function buildFilter(req) {
 function preferParty(rows, pt) {
   const mine = `${pt.adults}a${pt.children.join('-')}`;
   const hotelKey = (d) => { const [, id] = (d.price_key || '').split(':'); return `${id}|${dayOf(d.starts_at)}`; };
-  const have = new Set(rows.filter((d) => d.category === 'hotel' && (d.price_key || '').split(':')[2] === mine).map(hotelKey));
-  return rows.filter((d) => d.category !== 'hotel' || (d.price_key || '').split(':')[2] === mine || !have.has(hotelKey(d)));
+  const isMine = (d) => (d.price_key || '').split(':')[2] === mine;
+  const minesRows = rows.filter((d) => d.category === 'hotel' && isMine(d));
+  const have = new Set(minesRows.map(hotelKey));
+  const cities = new Set(minesRows.map((d) => (d.city || '').toLowerCase()));
+  // once a city has prices for your group, hide the other group sizes there entirely
+  return rows.filter((d) => d.category !== 'hotel' || isMine(d) || (!have.has(hotelKey(d)) && !cities.has((d.city || '').toLowerCase())));
+}
+
+function interleave(rows) {
+  const by = new Map();
+  for (const d of rows) { const k = d.is_free ? 'free' : d.category; if (!by.has(k)) by.set(k, []); by.get(k).push(d); }
+  const lists = [...by.values()]; const out = [];
+  for (let i = 0; out.length < rows.length; i++) for (const l of lists) if (l[i]) out.push(l[i]);
+  return out;
 }
 
 /** Run the filters and return grouped rows with their saving worked out (before the page is cut). */
@@ -157,7 +169,7 @@ function findDeals(req, { category, q, free, sort = 'score' } = {}) {
   if (req.query.sample === '0') where.push('is_sample=0');
   if (q) { where.push('(title LIKE ? OR subtitle LIKE ? OR city LIKE ?)'); args.push(`%${q}%`, `%${q}%`, `%${q}%`); }
   const order = { price: 'price IS NULL, price ASC', new: 'first_seen DESC', soon: 'starts_at IS NULL, starts_at ASC' }[sort] || 'score DESC';
-  let rows = db.prepare(`SELECT * FROM deals WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ${f.trip || f.minDisc ? 6000 : 1500}`).all(...args).filter(f.keep);
+  let rows = db.prepare(`SELECT * FROM deals WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT 40000`).all(...args).filter(f.keep);
   rows = preferParty(rows, partyFor(req.user.id));
   rows = rows.map((d) => ({ ...d, distance_km: f.distance(d), _save: savingFor(d) }));
   if (f.minDisc) rows = rows.filter((d) => d.is_free || (d._save && d._save.pct >= f.minDisc));
@@ -167,6 +179,8 @@ function findDeals(req, { category, q, free, sort = 'score' } = {}) {
     rows.sort((a, b) => v(b) - v(a) || b.score - a.score);
   }
   rows = req.query.group === '0' ? rows : groupDates(rows);
+  // "All" mixes every kind of deal (best of each in turn) so one big category can't fill the whole list
+  if ((!category || category === 'all') && (sort === 'score' || sort === 'drops')) rows = interleave(rows);
   return { rows, filter: f };
 }
 

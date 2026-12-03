@@ -10,6 +10,7 @@ import duffel from '../providers/duffel.js';
 import liteapi from '../providers/liteapi.js';
 import rss from '../providers/rss.js';
 import { fillPlaceImages } from './images.js';
+import { targets } from '../providers/util.js';
 import { resetTypical } from './typical.js';
 
 // Add a provider: write a module with { name, label, enabled(), fetch() → normalized deals[] } and list it here.
@@ -58,6 +59,7 @@ export function kickSoon() {
 
 export function startScheduler() {
   clearGuessedBaselines();
+  pruneDeals();
   const gone = db.prepare("DELETE FROM deals WHERE source='rss' AND url LIKE '%news.google.com%'").run().changes;
   if (gone) console.log(`[engine] removed ${gone} news items`);
   if (!config.engineEnabled) return console.log('[engine] disabled (ENGINE_ENABLED=false)');
@@ -87,8 +89,10 @@ export async function refreshForParty(prefs, party) {
   const key = `${prefs.user_id}|${party.adults}a${party.children.join('-')}`;
   if (Date.now() - (partyRuns.get(key) || 0) < 10 * 60_000) return;
   partyRuns.set(key, Date.now());
-  const places = [prefs, ...JSON.parse(prefs.destinations || '[]')].filter((x) => x.city && x.country)
-    .map((x) => ({ city: x.city, country: x.country, lat: x.lat, lon: x.lon, currency: prefs.currency, radius_km: 40 })).slice(0, 4);
+  // their own places first, then every destination Esplora watches
+  const own = [prefs, ...JSON.parse(prefs.destinations || '[]')].filter((x) => x.city && x.country)
+    .map((x) => ({ city: x.city, country: x.country, lat: x.lat, lon: x.lon, currency: prefs.currency, radius_km: 40 }));
+  const places = [...own, ...targets().explore.filter((e) => !own.some((o) => o.city === e.city))].slice(0, 45);
   try {
     const stored = storeDeals(await liteapi.fetch({ places, party }));
     console.log(`[engine] hotels re-checked for ${party.adults} adults + ${party.children.length} children: ${stored.length}`);

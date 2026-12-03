@@ -3,6 +3,13 @@
 import { config } from '../config.js';
 import { getJSON, targets, sleep, ymd, addDays } from './util.js';
 
+import { db, J } from '../db.js';
+export function topParties(max = 2) {
+  const rows = db.prepare('SELECT adults, children, COUNT(*) n FROM prefs GROUP BY adults, children ORDER BY n DESC LIMIT ?').all(max);
+  const list = rows.map((r) => ({ adults: r.adults || 1, children: J.parse(r.children, []) }));
+  return list.length ? list : [{ adults: 2, children: [] }];
+}
+
 const H = () => ({ 'X-API-Key': config.keys.liteapi, 'Content-Type': 'application/json', Accept: 'application/json' });
 
 export default {
@@ -11,7 +18,13 @@ export default {
   enabled: () => !!config.keys.liteapi,
   async fetch(opts = {}) {
     const places = opts.places || targets().explore;
-    const party = opts.party || { adults: 2, children: [] };
+    // Background checks price hotels for the group sizes people actually set (most common first)
+    const parties = opts.party ? [opts.party] : topParties();
+    const out = [];
+    for (const party of parties) out.push(...await this.fetchFor(places, party, opts));
+    return out;
+  },
+  async fetchFor(places, party, opts) {
     const partyKey = `${party.adults}a${party.children.join('-')}`;
     const out = [];
     for (const p of places.filter((x) => x.city && x.country)) {
