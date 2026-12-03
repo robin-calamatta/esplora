@@ -31,13 +31,14 @@ async function searchRoutes(routes, months, depart, ret) {
     // exact dates picked on the home screen (plus the whole month around them, for flexible travellers)
     for (const r of routes) {
       for (const [dep, back, oneWay] of [[depart, ret, !ret], [depart.slice(0, 7), ret ? ret.slice(0, 7) : null, !ret]]) {
-        const q = new URLSearchParams({ origin: r.origin, destination: r.destination, departure_at: dep, currency: (r.currency || 'cad').toLowerCase(),
-          sorting: 'price', unique: 'false', one_way: String(oneWay), limit: '15', token: config.keys.travelpayouts });
+        const q = new URLSearchParams({ origin: r.origin, departure_at: dep, currency: (r.currency || 'cad').toLowerCase(),
+          sorting: 'price', unique: r.destination ? 'false' : 'true', one_way: String(oneWay), limit: r.destination ? '15' : '100', token: config.keys.travelpayouts });
+        if (r.destination) q.set('destination', r.destination); // no destination = cheapest to anywhere
         if (back) q.set('return_at', back);
         try {
           const json = await getJSON(`https://api.travelpayouts.com/aviasales/v3/prices_for_dates?${q}`);
           for (const f of json?.data || []) out.push(toDeal(f, depart.slice(0, 7), r.currency, oneWay));
-        } catch (e) { console.warn(`[travelpayouts] ${r.origin}-${r.destination} ${dep}: ${e.message}`); }
+        } catch (e) { console.warn(`[travelpayouts] ${r.origin}-${r.destination || 'anywhere'} ${dep}: ${e.message}`); }
         await sleep(250);
       }
     }

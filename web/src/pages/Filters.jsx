@@ -2,13 +2,14 @@ import { useState, useEffect } from 'react';
 import { CATS, money } from '../api.js';
 import { Switch } from '../components.jsx';
 
-export const NO_FILTERS = { datefrom: '', dateto: '', maxprice: '', mindisc: 0, priced: false, nonstop: false, trip: '', nights: '', stars: 0, kind: '' };
+export const NO_FILTERS = { datemode: '', datefrom: '', dateto: '', depart: '', ret: '', flex: 0, maxprice: '', mindisc: 0, priced: false, nonstop: false, trip: '', nights: '', stars: 0, kind: '' };
 
 export const SORTS = [['foryou', '✨ Best for you'], ['score', '📉 Biggest savings'], ['price', '💲 Lowest price'], ['soon', '📅 Soonest'], ['new', '🆕 Just found']];
 const DISCS = [[0, 'Any'], [10, '10%+'], [25, '25%+'], [40, '40%+'], [50, '50%+']];
 const PRICES = [['', 'Any'], ['100', 'Under $100'], ['250', 'Under $250'], ['500', 'Under $500'], ['1000', 'Under $1,000']];
 const TRIPS = [['', 'Any'], ['rt', 'Round trip'], ['ow', 'One way']];
 const NIGHTS = [['', 'Any length'], ['1-4', 'Weekend (1–4 nights)'], ['5-9', 'About a week'], ['10-30', '10+ nights']];
+const FLEX = [[0, 'Exact days'], [1, '± 1 day'], [3, '± 3 days']];
 const STARS = [[0, 'Any'], [3, '3★ and up'], [4, '4★ and up'], [5, '5★']];
 export const KINDS = [['', 'All events'], ['concert', '🎸 Concerts'], ['sports', '🏒 Sports'], ['theatre', '🎭 Theatre'], ['comedy', '😂 Comedy'], ['family', '👨‍👩‍👧 Family']];
 
@@ -18,8 +19,12 @@ const fmtDay = (s) => new Date(s + 'T12:00').toLocaleDateString('en-CA', { month
 /** Query string for the server */
 export function filterParams(f) {
   const q = new URLSearchParams();
-  if (f.datefrom) q.set('datefrom', f.datefrom);
-  if (f.dateto) q.set('dateto', f.dateto);
+  if (f.datemode === 'exact') {
+    if (f.depart) { q.set('depart', f.depart); if (f.ret) q.set('ret', f.ret); if (f.flex) q.set('flex', f.flex); }
+  } else {
+    if (f.datefrom) q.set('datefrom', f.datefrom);
+    if (f.dateto) q.set('dateto', f.dateto);
+  }
   if (f.maxprice) q.set('maxprice', f.maxprice);
   if (f.mindisc) q.set('mindisc', f.mindisc);
   if (f.priced) q.set('priced', '1');
@@ -35,7 +40,8 @@ export function filterParams(f) {
 /** Plain-language list of what's switched on, each with a way to turn it off */
 export function activeFilters(f) {
   const out = [];
-  if (f.datefrom || f.dateto) out.push(['dates', `📅 ${f.datefrom ? fmtDay(f.datefrom) : 'Now'} – ${f.dateto ? fmtDay(f.dateto) : 'any time'}`, { datefrom: '', dateto: '' }]);
+  if (f.datemode === 'exact' && f.depart) out.push(['dates', `✈️ ${fmtDay(f.depart)}${f.ret ? ` → ${fmtDay(f.ret)}` : ' (one way)'}${f.flex ? ` ±${f.flex}d` : ''}`, { depart: '', ret: '', flex: 0, datemode: '' }]);
+  else if (f.datemode !== 'exact' && (f.datefrom || f.dateto)) out.push(['dates', `📅 ${f.datefrom ? fmtDay(f.datefrom) : 'Now'} – ${f.dateto ? fmtDay(f.dateto) : 'any time'}`, { datefrom: '', dateto: '', datemode: '' }]);
   if (f.maxprice) out.push(['maxprice', `Under ${money(+f.maxprice)}`, { maxprice: '' }]);
   if (f.mindisc) out.push(['mindisc', `${f.mindisc}%+ off`, { mindisc: 0 }]);
   if (f.priced) out.push(['priced', 'Has a price', { priced: false }]);
@@ -48,11 +54,11 @@ export function activeFilters(f) {
 }
 
 // Phones show an empty box for a blank date input, so draw our own text on top
-const DateBox = ({ value, min, onChange }) => (
+const DateBox = ({ value, min, onChange, placeholder = 'Pick a date' }) => (
   <div style={{ position: 'relative', marginTop: 4 }}>
     <input className="input" type="date" min={min} value={value} onChange={(e) => onChange(e.target.value)}
       style={{ padding: '8px 10px', color: value ? undefined : 'transparent' }} />
-    {!value && <span style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: 'var(--ink-2)', fontSize: 15 }}>📅 Pick a date</span>}
+    {!value && <span style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: 'var(--ink-2)', fontSize: 15 }}>📅 {placeholder}</span>}
     {value && <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', paddingLeft: 12, pointerEvents: 'none', background: 'var(--card)', borderRadius: 13, margin: 1, color: 'var(--ink)', fontWeight: 600, fontSize: 15 }}>📅 {fmtDay(value)}</span>}
   </div>);
 
@@ -96,13 +102,31 @@ export function FilterPanel({ f, setF, cat, setCat, counts, sort, setSort, open,
       <div className="card" style={{ margin: '0 16px 12px', padding: '4px 14px 12px' }}>
         <Row label="Sort by"><Pick opts={SORTS} value={sort} set={setSort} /></Row>
 
-        <Row label="When" hint={f.datefrom || f.dateto ? <button className="muted" onClick={() => set({ datefrom: '', dateto: '' })}>Clear</button> : 'Any time'}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 8 }}>
-            <label className="muted" style={{ fontSize: 12 }}>Leave / start on or after
-              <DateBox value={f.datefrom} min={today()} onChange={(v) => set({ datefrom: v, dateto: f.dateto && v > f.dateto ? '' : f.dateto })} /></label>
-            <label className="muted" style={{ fontSize: 12 }}>Back / end by
-              <DateBox value={f.dateto} min={f.datefrom || today()} onChange={(v) => set({ dateto: v })} /></label>
+        <Row label="When" hint={active.some((x) => x[0] === 'dates') ? <button className="muted" onClick={() => set({ datemode: '', datefrom: '', dateto: '', depart: '', ret: '', flex: 0 })}>Clear</button> : null}>
+          <div className="seg" style={{ margin: '0 0 10px' }}>
+            {[['', 'Any time'], ['range', 'Between dates'], ['exact', 'Exact trip dates']].map(([m, l]) => (
+              <button key={m} className={(f.datemode || (f.datefrom || f.dateto ? 'range' : '')) === m ? 'on' : ''} onClick={() => set({ datemode: m })}>{l}</button>))}
           </div>
+          {(f.datemode === 'range' || (!f.datemode && (f.datefrom || f.dateto))) && <>
+            <p className="muted" style={{ margin: '0 0 8px', fontSize: 12.5 }}>Anything happening in this window: trips that leave and get back inside it, hotel stays, events.</p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 8 }}>
+              <label className="muted" style={{ fontSize: 12 }}>From
+                <DateBox value={f.datefrom} min={today()} onChange={(v) => set({ datemode: 'range', datefrom: v, dateto: f.dateto && v > f.dateto ? '' : f.dateto })} /></label>
+              <label className="muted" style={{ fontSize: 12 }}>To
+                <DateBox value={f.dateto} min={f.datefrom || today()} onChange={(v) => set({ datemode: 'range', dateto: v })} /></label>
+            </div>
+          </>}
+          {f.datemode === 'exact' && <>
+            <p className="muted" style={{ margin: '0 0 8px', fontSize: 12.5 }}>Flights that leave and return on these days and hotels for exactly this stay (Esplora checks live prices). Events show if they’re on while you’re away.</p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 8 }}>
+              <label className="muted" style={{ fontSize: 12 }}>Leave / check in
+                <DateBox value={f.depart} min={today()} onChange={(v) => set({ depart: v, ret: f.ret && v >= f.ret ? '' : f.ret })} /></label>
+              <label className="muted" style={{ fontSize: 12 }}>Return / check out
+                <DateBox value={f.ret} min={f.depart || today()} placeholder="One way" onChange={(v) => set({ ret: v })} /></label>
+            </div>
+            {f.depart && <div style={{ marginTop: 8 }}><Pick opts={FLEX} value={f.flex} set={(v) => set({ flex: v })} /></div>}
+            {f.ret && <button className="muted" style={{ marginTop: 6, fontSize: 12.5 }} onClick={() => set({ ret: '' })}>Make it one way</button>}
+          </>}
         </Row>
 
         <Row label="Max price" hint={cat === 'flight' ? 'per person' : cat === 'hotel' ? 'whole stay' : 'flights per person, hotels whole stay'}>
@@ -123,7 +147,7 @@ export function FilterPanel({ f, setF, cat, setCat, counts, sort, setSort, open,
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}><span>Nonstop only</span><Switch on={f.nonstop} onChange={(v) => set({ nonstop: v })} /></div>
             {hasFrom && <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}><span>Include nearby airports</span><Switch on={nearby} onChange={onNearby} /></div>}
             <Pick opts={TRIPS} value={f.trip} set={(v) => set({ trip: v, nights: v === 'ow' ? '' : f.nights })} />
-            {f.trip !== 'ow' && <div style={{ marginTop: 8 }}><Pick opts={NIGHTS} value={f.nights} set={(v) => set({ nights: v })} /></div>}
+            {f.trip !== 'ow' && !(f.datemode === 'exact' && f.ret) && <div style={{ marginTop: 8 }}><Pick opts={NIGHTS} value={f.nights} set={(v) => set({ nights: v })} /></div>}
           </Row>
         </>}
         {showHotels && <Row label="🏨 Hotel stars"><Pick opts={STARS} value={f.stars} set={(v) => set({ stars: v })} /></Row>}

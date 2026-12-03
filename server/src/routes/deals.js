@@ -9,6 +9,7 @@ import { dealOut, wrap, parse, bad, areFriends, isMember, friendIds, partyFor } 
 import { config } from '../config.js';
 import { savingFor } from '../engine/typical.js';
 import { providerStatus, runAll, providers } from '../engine/scheduler.js';
+import { targets } from '../providers/util.js';
 import { AIRPORT_BY_CODE, AIRPORTS, airportsNear, nearbyAirports, distanceKm, cityOf, airportLabel } from '../airports.js';
 
 const r = Router();
@@ -83,6 +84,18 @@ function buildFilter(req) {
     where.push(`(substr(starts_at,1,10) <= ? OR (starts_at IS NULL AND NOT ${dated}))`); args.push(dTo);
     where.push(`(ends_at IS NULL OR category='event' OR substr(ends_at,1,10) <= date(?, '+1 day'))`); args.push(dTo);
   }
+  // Exact travel dates (?depart=&ret=&flex=days): flights leave (and come back) on those days, hotels check in/out on them,
+  // events and other dated things show if they're on during the trip.
+  const dep = okDay(req.query.depart), ret = okDay(req.query.ret) && okDay(req.query.ret) > dep ? okDay(req.query.ret) : null;
+  const flex = Math.min(7, Math.max(0, num(req.query.flex) || 0));
+  if (dep) {
+    const end = ret || dep;
+    where.push(`(
+      (category IN ('flight','hotel') AND ABS(julianday(substr(starts_at,1,10)) - julianday(?)) <= ?
+        AND (? IS NULL OR (ends_at IS NOT NULL AND ABS(julianday(substr(ends_at,1,10)) - julianday(?)) <= ?)))
+      OR (category NOT IN ('flight','hotel') AND (starts_at IS NULL OR substr(starts_at,1,10) BETWEEN date(?, ?) AND date(?, ?))))`);
+    args.push(dep, flex, ret, ret, flex, dep, `-${flex} days`, end, `+${flex} days`);
+  }
 
   // ---- price and kind ----
   const maxPrice = num(req.query.maxprice), minDisc = num(req.query.mindisc), stars = num(req.query.stars);
@@ -132,7 +145,7 @@ function buildFilter(req) {
     return true;
   };
   return {
-    where, args, trip: !!(fromCodes || dest || dFrom || dTo), dest, minDisc,
+    where, args, trip: !!(fromCodes || dest || dFrom || dTo || dep), dest, minDisc,
     keep: (d) => (!circle || (d.lat != null && km(circle.lat, circle.lon, d.lat, d.lon) <= circle.km)) && tripKeep(d) && detailKeep(d),
     distance: (d) => (circle && d.lat != null ? Math.round(km(circle.lat, circle.lon, d.lat, d.lon)) : null),
   };
@@ -322,13 +335,15 @@ const recentSearches = new Map(); // key -> time, so repeated taps reuse fresh r
 r.post('/trip/search', wrap(async (req, res) => {
   const b = parse(z.object({
     from: z.string().length(3).optional(),
-    to: z.object({ kind: z.enum(['city', 'country']), name: z.string().max(80), country: z.string().max(2).optional(),
-      lat: z.number().optional(), lon: z.number().optional() }),
+    to: z.object({ kind: z.enum(['city', 'country', 'anywhere', 'near']), name: z.string().max(80).optional(), country: z.string().max(2).optional(),
+      lat: z.number().optional(), lon: z.number().optional() }).default({ kind: 'anywhere' }),
     depart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), ret: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   }), req.body, res); if (!b) return;
   if (b.depart && b.depart < new Date().toISOString().slice(0, 10)) b.depart = undefined;
   if (b.ret && (!b.depart || b.ret <= b.depart)) b.ret = undefined;
-  const p = db.prepare('SELECT currency FROM prefs WHERE user_id=?').get(req.user.id) || {};
+  const p = db.prepare('SELECT * FROM prefs WHERE user_id=?').get(req.user.id) || {};
+  if (!b.from && p.home_airport) b.from = p.home_airport;
+  if (!['city', 'country'].includes(b.to.kind) && !b.depart) return res.json({ found: 0 }); // nothing to look up live
   const currency = p.currency || 'CAD';
   const pq = partyFor(req.user.id);
   const key = `${b.from || ''}|${b.to.kind}|${b.to.name}|${b.to.country || ''}|${pq.adults}a${pq.children.join('-')}|${b.depart || ''}|${b.ret || ''}`;
@@ -337,8 +352,18 @@ r.post('/trip/search', wrap(async (req, res) => {
 
   const byName = Object.fromEntries(providers.map((x) => [x.name, x]));
   const jobs = [];
+  const stay = b.depart ? { checkin: b.depart, checkout: b.ret || new Date(new Date(b.depart).getTime() + 2 * 864e5).toISOString().slice(0, 10) } : {};
+  const party = partyFor(req.user.id);
+  if (!['city', 'country'].includes(b.to.kind)) {
+    // Exact dates, no particular destination: cheapest flights anywhere on those days, hotels in watched cities, events near home
+    if (b.from && byName.travelpayouts?.enabled()) jobs.push(byName.travelpayouts.fetch({ routes: [{ origin: b.from.toUpperCase(), currency }], depart: b.depart, ret: b.ret }));
+    const watched = targets().explore;
+    const home = p.lat != null ? [{ city: p.city, country: p.country, lat: p.lat, lon: p.lon, currency, radius_km: p.radius_km || 100 }] : [];
+    if (byName.liteapi?.enabled()) jobs.push(byName.liteapi.fetch({ places: [...home, ...watched].filter((x) => x.city && x.country).slice(0, 12), party, ...stay }));
+    for (const n of ['seatgeek', 'ticketmaster']) if (byName[n]?.enabled()) jobs.push(byName[n].fetch({ places: home.length ? home : watched.slice(0, 3), ...stay }));
+  }
   // flights: from your airport to the nearest airports (city) or the main airports (country)
-  if (b.from && byName.travelpayouts?.enabled()) {
+  else if (b.from && byName.travelpayouts?.enabled()) {
     const dests = b.to.kind === 'city' && b.to.lat != null
       ? airportsNear(b.to.lat, b.to.lon, 150).slice(0, 2).map((a) => a.code)
       : AIRPORTS.filter((a) => a.country === (b.to.country || '').toUpperCase()).slice(0, 4).map((a) => a.code);
@@ -348,15 +373,13 @@ r.post('/trip/search', wrap(async (req, res) => {
   // hotels and events in the destination city
   if (b.to.kind === 'city' && b.to.lat != null) {
     const place = { city: b.to.name, country: (b.to.country || '').toUpperCase(), lat: b.to.lat, lon: b.to.lon, currency, radius_km: 40 };
-    const party = partyFor(req.user.id);
-    const stay = b.depart ? { checkin: b.depart, checkout: b.ret || new Date(new Date(b.depart).getTime() + 2 * 864e5).toISOString().slice(0, 10) } : {};
     for (const n of ['liteapi', 'seatgeek', 'ticketmaster']) if (byName[n]?.enabled()) jobs.push(byName[n].fetch({ places: [place], party, ...stay }));
   }
-  const timeout = new Promise((r) => setTimeout(() => r('timeout'), 45000));
-  const results = await Promise.race([Promise.allSettled(jobs), timeout]);
-  const deals = results === 'timeout' ? [] : results.filter((x) => x.status === 'fulfilled').flatMap((x) => x.value || []);
-  const stored = storeDeals(deals);
-  res.json({ found: stored.length, timedOut: results === 'timeout' });
+  // each source saves as soon as it answers, so slow ones still land (the app refreshes again shortly after)
+  const saved = jobs.map((j) => j.then((list) => storeDeals(list || []).length).catch(() => 0));
+  const timeout = new Promise((r) => setTimeout(() => r('timeout'), 40000));
+  const results = await Promise.race([Promise.all(saved), timeout]);
+  res.json({ found: results === 'timeout' ? null : results.reduce((a, n) => a + n, 0), timedOut: results === 'timeout' });
 }));
 
 r.get('/status', (req, res) => res.json({ demo_mode: config.demoMode, providers: providerStatus(),

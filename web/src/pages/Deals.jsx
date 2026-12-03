@@ -29,12 +29,26 @@ export default function Deals({ mode }) {
   useEffect(() => { if (!free) get(`/deals/categories?x=1${lp}${fp}`).then(setCounts).catch(() => setCounts(null)); }, [free, lp, fp, live]);
   // Check live prices for a destination (and the picked dates) right away
   const liveSearch = async (t, ff) => {
-    if (!(t.to?.kind === 'city' || t.to?.kind === 'country')) return;
-    setSearching(t.to.name);
-    try { await post('/trip/search', { from: t.from?.code, to: t.to, ...(ff.datefrom ? { depart: ff.datefrom } : {}), ...(ff.dateto ? { ret: ff.dateto } : {}) }); } catch { /* list still shows what we have */ }
+    const exact = ff.datemode === 'exact' && ff.depart;
+    const somewhere = t.to?.kind === 'city' || t.to?.kind === 'country';
+    if (!somewhere && !exact) return;
+    const dates = exact ? { depart: ff.depart, ...(ff.ret ? { ret: ff.ret } : {}) } : { ...(ff.datefrom ? { depart: ff.datefrom } : {}), ...(ff.dateto ? { ret: ff.dateto } : {}) };
+    setSearching(somewhere ? t.to.name : 'your dates');
+    try {
+      const r = await post('/trip/search', { from: t.from?.code, to: somewhere ? t.to : { kind: 'anywhere' }, ...dates });
+      if (r.timedOut) setTimeout(() => refresh(), 20000); // slow sources keep arriving
+    } catch { /* list still shows what we have */ }
     setSearching(null); reload();
   };
-  const setFilters = (nf) => { const datesChanged = nf.datefrom !== f.datefrom || nf.dateto !== f.dateto; setF(nf); if (datesChanged && nf.datefrom) liveSearch(tripNow, nf); };
+  // New dates: check live prices for them (exact trip dates search everywhere; a date window searches the picked destination)
+  const setFilters = (nf) => {
+    setF(nf);
+    const exact = nf.datemode === 'exact';
+    const changed = exact ? (nf.depart !== f.depart || nf.ret !== f.ret || f.datemode !== 'exact') : (nf.datefrom !== f.datefrom || nf.dateto !== f.dateto);
+    if (!changed) return;
+    if (exact && nf.depart) liveSearch(tripNow, nf, true);
+    else if (!exact && nf.datefrom) liveSearch(tripNow, nf);
+  };
 
   const { data, loading, stale, reload, refresh } = useAsync(async () => {
     if (free) {
