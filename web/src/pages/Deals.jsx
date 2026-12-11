@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { get, post, CATS, pushSupport, pushEnabled, enablePush, money, autoLocate, locParams, locLabel, flag, countryName } from '../api.js';
-import { DealCard, Skeleton, Empty, useAsync, useRouter, useToast, Sheet, LoadBar, useSticky } from '../components.jsx';
+import { DealCard, Skeleton, Empty, useAsync, useRouter, useToast, Sheet, LoadBar, useSticky , Logo } from '../components.jsx';
 import { TopBar, useApp } from '../App.jsx';
 import TravellersSheet, { partyLabel } from './Travellers.jsx';
 import { FilterPanel, NO_FILTERS, filterParams, activeFilters } from './Filters.jsx';
@@ -67,7 +67,7 @@ export default function Deals({ mode }) {
   useEffect(() => { const t = setInterval(refresh, 120000); return () => clearInterval(t); }, [refresh]);
 
   return (<>
-    <TopBar title={free ? 'Free near you' : <span className="logo"><i>🧭</i>Esplora</span>} />
+    <TopBar title={free ? 'Free near you' : <span className="logo"><Logo size={32} /><b>Esplora</b></span>} />
     {!free && <SearchBox value={q} onChange={setQ} />}
 
     {!p.city && !p.home_airport && (
@@ -96,10 +96,13 @@ export default function Deals({ mode }) {
       <button className="btn sm" onClick={() => setPosting(true)}>Post</button></div>}
 
     <LoadBar on={loading} />
+    {!free && cat === 'all' && !q && <BestStrip qs={`${lp}${fp}`} live={live} onOpen={openDeal} />}
+    {!free && data?.deals?.length > 0 && <div className="section-h" style={{ marginTop: 4 }}><h2>{{ foryou: 'Picked for you', score: 'Biggest savings', price: 'Lowest prices', soon: 'Coming up soon', new: 'Just found' }[sort] || 'Deals'}</h2>
+      <span className="muted">{data.deals.length >= 60 ? '60+' : data.deals.length} deals</span></div>}
     {loading && (!data || stale) ? <Skeleton /> : (<>
       {data?.deals.length === 0 && (free
         ? <Empty e="🌤️">Nothing free {loc.type === 'near' ? `within ${p.radius_km} km` : 'here'} yet. Esplora keeps checking. Try 🌍 Anywhere or another place.</Empty>
-        : <Empty e="🧭">{activeFilters(f).length ? <>Nothing matches these filters.<br /><button className="btn soft sm" style={{ marginTop: 10 }} onClick={() => setF(NO_FILTERS)}>Reset filters</button></>
+        : <Empty e="✈️">{activeFilters(f).length ? <>Nothing matches these filters.<br /><button className="btn soft sm" style={{ marginTop: 10 }} onClick={() => setF(NO_FILTERS)}>Reset filters</button></>
           : sort === 'foryou' ? <>Nothing matches your settings here yet.<br /><button className="btn soft sm" style={{ marginTop: 10 }} onClick={() => setSort('price')}>Show everything by lowest price</button></> : 'No deals here right now. Try another destination or category.'}</Empty>)}
       {data?.deals.map((d) => <DealCard key={d.id} d={d} onOpen={openDeal} />)}
       {free && data?.tickets?.length > 0 && (<>
@@ -274,6 +277,33 @@ export function LocateHero({ onDone }) {
     </div>);
 }
 
+/** Swipeable row of the biggest price drops right now, with photos */
+function BestStrip({ qs, live, onOpen }) {
+  const [list, setList] = useState(null);
+  useEffect(() => {
+    let off = false;
+    get(`/deals?category=all&sort=score&limit=40${qs}`).then((d) => {
+      if (off) return;
+      const good = d.filter((x) => x.save_pct >= 15 && x.price != null);
+      good.sort((a, b) => (b.image ? 1 : 0) - (a.image ? 1 : 0) || b.save_pct - a.save_pct);
+      setList(good.slice(0, 10));
+    }).catch(() => setList([]));
+    return () => { off = true; };
+  }, [qs, live]);
+  if (!list?.length) return null;
+  return (<>
+    <div className="section-h" style={{ marginTop: 6 }}><h2>Best price drops right now</h2></div>
+    <div className="best">{list.map((d) => (
+      <button key={d.id} className="b" onClick={() => onOpen(d)}>
+        <div className="img" style={d.image ? { backgroundImage: `url("${d.image}")` } : undefined}>
+          {!d.image && catIconOf(d)}<span className="badge save">−{d.save_pct}%</span></div>
+        <div className="tx"><b>{d.title}</b><span className="price">{money(d.price, d.currency)}</span>{' '}
+          <span>{d.category === 'flight' ? 'per person' : d.category === 'hotel' ? 'total stay' : d.category === 'event' ? 'per ticket' : ''}</span></div>
+      </button>))}</div>
+  </>);
+}
+const catIconOf = (d) => (CATS.find((c) => c.id === (d.is_free ? 'free' : d.category))?.icon || '✨');
+
 function PushBanner() {
   const toast = useToast(); const { refreshMe } = useApp();
   const [state, setState] = useState('checking');
@@ -284,7 +314,7 @@ function PushBanner() {
       <button className="muted" onClick={() => { localStorage.setItem('esplora_hide_push', 1); setState('on'); }}>✕</button></div>);
   return (
     <div className="banner"><span style={{ fontSize: 22 }}>🔔</span><div style={{ flex: 1 }}><b>Turn on price alerts</b>We'll ping your phone when something drops.</div>
-      <button className="btn mint sm" onClick={async () => { try { await enablePush(); setState('on'); toast('Alerts on ✓'); refreshMe(); } catch (e) { toast(e.message); } }}>Enable</button></div>);
+      <button className="btn sm" onClick={async () => { try { await enablePush(); setState('on'); toast('Alerts on ✓'); refreshMe(); } catch (e) { toast(e.message); } }}>Enable</button></div>);
 }
 
 export function PostDealSheet({ open, onClose, defaultCat = 'restaurant', onPosted }) {

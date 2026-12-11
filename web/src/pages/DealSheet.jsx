@@ -14,7 +14,13 @@ function Dates({ d, onPick }) {
   const cheapest = Math.min(...d.dates.filter((x) => x.price != null).map((x) => x.price));
   return (<div className="card" style={{ padding: '10px 14px', margin: '12px 0' }}>
     <b style={{ fontSize: 14 }}>📅 {d.dates.length} dates available</b>
-    <p className="muted" style={{ margin: '2px 0 6px', fontSize: 12.5 }}>Tap a date to see its details. Prices change by day.</p>
+    <p className="muted" style={{ margin: '2px 0 6px', fontSize: 12.5 }}>Tap a bar or a date to see it. Yellow = cheapest.</p>
+    {d.dates.filter((x) => x.price != null).length > 2 && (() => {
+      const pr = d.dates.filter((x) => x.price != null); const max = Math.max(...pr.map((x) => x.price));
+      return <div className="pricebars" aria-label="Price by date">{pr.map((x) => (
+        <button key={x.id} title={`${fmt(x.starts_at)}: ${money(x.price, x.currency || d.currency)}`} className={`${x.price === cheapest ? 'low' : ''} ${x.id === d.id ? 'on' : ''}`}
+          style={{ height: `${Math.max(12, (x.price / max) * 100)}%` }} onClick={() => onPick(x.id)} />))}</div>;
+    })()}
     <div style={{ maxHeight: 220, overflowY: 'auto' }}>
       {d.dates.map((x) => {
         const nights = x.ends_at && d.category !== 'event' ? Math.round((new Date(x.ends_at) - new Date(x.starts_at)) / 864e5) : null;
@@ -92,7 +98,15 @@ export default function DealSheet({ id, onClose }) {
   useEffect(() => { setShare(false); if (cur) get(`/deals/${cur}`).then(setD).catch((e) => { toast(e.message); onClose(); }); else setD(null); }, [cur]); // eslint-disable-line
   useEffect(() => { if (share && !targets) Promise.all([get('/friends'), get('/groups')]).then(([f, g]) => setTargets({ friends: f.friends, groups: g.filter((x) => x.my_status === 'member') })); }, [share, targets]);
 
+  const [watch, setWatch] = useState(null);
+  useEffect(() => { setWatch(null); if (cur) get(`/watches/deal/${cur}`).then(setWatch).catch(() => {}); }, [cur]);
   if (!id) return null;
+  const toggleWatch = async () => {
+    try {
+      if (watch) { await del(`/watches/${watch.id}`); setWatch(null); toast('Alert removed'); }
+      else { setWatch(await post(`/watches/deal/${d.id}`)); toast('🔔 We’ll ping you if the price drops'); }
+    } catch (e) { toast(e.message); }
+  };
   const save = async () => { const r = d.saved ? await del(`/deals/${d.id}/save`) : await post(`/deals/${d.id}/save`); setD({ ...d, saved: r.saved }); toast(r.saved ? 'Saved' : 'Removed'); };
   const claim = async () => { await post(`/deals/${d.id}/claim`, { body: note }); toast('Nice! Shared with your friends 🎉'); setD({ ...d, claimed_count: d.claimed_count + 1 }); };
   const send = async (body) => { try { await post(`/deals/${d.id}/share`, { ...body, body: note }); toast('Shared ✓'); setShare(false); setNote(''); } catch (e) { toast(e.message); } };
@@ -120,6 +134,8 @@ export default function DealSheet({ id, onClose }) {
           {d.is_sample ? 'Sample listing: this opens a real search so you can compare.' : 'This source doesn’t give a direct booking link, so this opens a search with the details filled in. Prices may differ slightly.'}</div>}
         <button className="btn ghost" onClick={save}>{d.saved ? '★ Saved' : '☆ Save'}</button>
         <button className="btn ghost" onClick={() => setShare(true)}>↗ Share</button>
+        {!d.is_free && d.price != null && <button className={`btn ${watch ? 'ghost' : 'volt'}`} style={{ gridColumn: '1 / -1' }} onClick={toggleWatch}>
+          {watch ? '🔔 Alert on: we’ll tell you if it drops (tap to stop)' : `🔔 Alert me if it drops below ${money(d.price, d.currency)}`}</button>}
         <button className="btn mint" style={{ gridColumn: '1 / -1' }} onClick={claim}>✓ I grabbed it</button>
       </div>
     </>) : (<>

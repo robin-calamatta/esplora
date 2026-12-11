@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { get, post, auth } from '../api.js';
+import { Logo } from '../components.jsx';
 
 // Google Identity Services button. Popup in the browser; full-page redirect inside an installed app.
 function GoogleButton({ onToken, onError }) {
@@ -47,7 +48,7 @@ export default function Auth({ onDone }) {
 
   return (
     <form className="auth" onSubmit={submit}>
-      <div className="logo" style={{ marginBottom: 18 }}><i style={{ width: 52, height: 52, fontSize: 26, borderRadius: 16 }}>🧭</i></div>
+      <div className="logo" style={{ marginBottom: 18 }}><Logo size={60} /></div>
       <h1>Esplora.</h1>
       <p className="tag">Cheap flights, hotels, cruises, tickets, food deals and free stuff near you — and a ping the moment prices drop.</p>
       <GoogleButton onToken={onGoogle} onError={setErr} />

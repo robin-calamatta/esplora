@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { CATS, money } from '../api.js';
 import { Switch } from '../components.jsx';
 
-export const NO_FILTERS = { datemode: '', datefrom: '', dateto: '', depart: '', ret: '', flex: 0, maxprice: '', mindisc: 0, priced: false, nonstop: false, trip: '', nights: '', stars: 0, kind: '' };
+export const NO_FILTERS = { datemode: '', datefrom: '', dateto: '', depart: '', ret: '', flex: 0, maxprice: '', mindisc: 0, unpriced: false, nonstop: false, trip: '', nights: '', stars: 0, kind: '' };
 
 export const SORTS = [['foryou', '✨ Best for you'], ['score', '📉 Biggest savings'], ['price', '💲 Lowest price'], ['soon', '📅 Soonest'], ['new', '🆕 Just found']];
 const DISCS = [[0, 'Any'], [10, '10%+'], [25, '25%+'], [40, '40%+'], [50, '50%+']];
@@ -27,7 +27,7 @@ export function filterParams(f) {
   }
   if (f.maxprice) q.set('maxprice', f.maxprice);
   if (f.mindisc) q.set('mindisc', f.mindisc);
-  if (f.priced) q.set('priced', '1');
+  if (!f.unpriced) q.set('priced', '1'); // only things with a real price, unless asked
   if (f.nonstop) q.set('nonstop', '1');
   if (f.trip) q.set('trip', f.trip);
   if (f.nights) q.set('nights', f.nights);
@@ -44,7 +44,7 @@ export function activeFilters(f) {
   else if (f.datemode !== 'exact' && (f.datefrom || f.dateto)) out.push(['dates', `📅 ${f.datefrom ? fmtDay(f.datefrom) : 'Now'} – ${f.dateto ? fmtDay(f.dateto) : 'any time'}`, { datefrom: '', dateto: '', datemode: '' }]);
   if (f.maxprice) out.push(['maxprice', `Under ${money(+f.maxprice)}`, { maxprice: '' }]);
   if (f.mindisc) out.push(['mindisc', `${f.mindisc}%+ off`, { mindisc: 0 }]);
-  if (f.priced) out.push(['priced', 'Has a price', { priced: false }]);
+  if (f.unpriced) out.push(['unpriced', 'Incl. no listed price', { unpriced: false }]);
   if (f.nonstop) out.push(['nonstop', 'Nonstop', { nonstop: false }]);
   if (f.trip) out.push(['trip', f.trip === 'rt' ? 'Round trip' : 'One way', { trip: '' }]);
   if (f.nights) out.push(['nights', NIGHTS.find((x) => x[0] === f.nights)?.[1] || f.nights, { nights: '' }]);
@@ -139,8 +139,8 @@ export function FilterPanel({ f, setF, cat, setCat, counts, sort, setSort, open,
           <Pick opts={DISCS} value={f.mindisc} set={(v) => set({ mindisc: v })} />
         </Row>
 
-        <Row label="Only show things with a price"><div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span className="muted">Hide events whose seller doesn’t share prices</span><Switch on={f.priced} onChange={(v) => set({ priced: v })} /></div></Row>
+        <Row label="Also show things without a listed price"><div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+          <span className="muted">Off: every deal you see has a real price. On: also shows events whose seller doesn’t share prices.</span><Switch on={f.unpriced} onChange={(v) => set({ unpriced: v })} /></div></Row>
 
         {showFlights && <>
           <Row label="✈️ Flights">

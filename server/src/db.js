@@ -231,6 +231,8 @@ if (!cols('prefs').includes('adults')) db.exec('ALTER TABLE prefs ADD COLUMN adu
 if (!cols('prefs').includes('children')) db.exec("ALTER TABLE prefs ADD COLUMN children TEXT NOT NULL DEFAULT '[]'"); // child ages, e.g. [8, 3]
 if (!cols('prefs').includes('nearby_airports')) db.exec('ALTER TABLE prefs ADD COLUMN nearby_airports INTEGER NOT NULL DEFAULT 0');
 if (!cols('prefs').includes('destinations')) db.exec("ALTER TABLE prefs ADD COLUMN destinations TEXT NOT NULL DEFAULT '[]'");
+if (!cols('watches').includes('price_key')) db.exec('ALTER TABLE watches ADD COLUMN price_key TEXT');
+if (!cols('watches').includes('deal_id')) db.exec('ALTER TABLE watches ADD COLUMN deal_id INTEGER');
 if (!cols('prefs').includes('anywhere')) db.exec('ALTER TABLE prefs ADD COLUMN anywhere INTEGER NOT NULL DEFAULT 1');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_sub) WHERE google_sub IS NOT NULL');
 

@@ -106,7 +106,7 @@ function Tickets() {
       <h2>Who gets it?</h2><p className="muted">{reqs?.t.title}</p>
       {reqs?.users.length === 0 && <Empty e="⏳">No requests yet.</Empty>}
       {reqs?.users.map((u) => <div key={u.id} className="card person" style={{ margin: '0 0 8px' }}><Avatar user={u} /><div className="who"><b>{u.name}</b><span>@{u.handle}</span></div>
-        <button className="btn mint sm" onClick={() => give(u.id)}>Give</button></div>)}
+        <button className="btn sm" onClick={() => give(u.id)}>Give</button></div>)}
       <button className="btn ghost block" onClick={() => give(null)}>Mark as gone (no one here)</button>
     </Sheet>
   </>);

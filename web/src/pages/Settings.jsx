@@ -54,7 +54,7 @@ export default function Settings() {
 
     <Section title="🔔 Alerts on this phone" note="Turn on to get a notification the moment a deal you care about drops.">
       {push ? <div className="kv"><span>Push notifications</span><b style={{ color: 'var(--mint)' }}>On ✓</b></div>
-        : support.ok ? <button className="btn mint block" onClick={turnOnPush}>Turn on push alerts</button>
+        : support.ok ? <button className="btn block" onClick={turnOnPush}>Turn on push alerts</button>
         : <p className="muted">{support.reason === 'ios-install' ? 'On iPhone: tap Share ↑ → “Add to Home Screen”, then open Esplora from your home screen to enable alerts.' : 'This browser can’t do push. Try Chrome on Android or Safari (installed to Home Screen) on iPhone.'}</p>}
       {push && <button className="btn ghost sm" style={{ marginTop: 8 }} onClick={() => post('/push/test').then(() => toast('Test sent'))}>Send test alert</button>}
       <Row label={`Max deal pings per hour: ${p.push_per_hour}`}><input type="range" min="0" max="12" value={p.push_per_hour} onChange={(e) => set('push_per_hour', +e.target.value)} /></Row>
@@ -139,7 +139,7 @@ export default function Settings() {
 
     <Section title="👀 Watch something specific" note="Get alerted about one route or thing, e.g. YYZ → LIS under $600, or “Coldplay”." action={<button className="btn soft sm" onClick={() => setWatchOpen(true)}>＋ Add</button>}>
       {watches.data?.length === 0 && <p className="muted" style={{ margin: 0 }}>Watch a route (YYZ → LIS under $600) or a keyword (“Coldplay”).</p>}
-      {watches.data?.map((w) => <div key={w.id} className="kv"><span>{w.kind === 'route' ? `✈️ ${w.origin} → ${w.destination || 'anywhere'}` : `🔎 “${w.keyword}”`}{w.max_price ? ` under $${w.max_price}` : ''}</span>
+      {watches.data?.map((w) => <div key={w.id} className="kv"><span>{w.kind === 'route' ? `✈️ ${w.origin} → ${w.destination || 'anywhere'}` : w.kind === 'price' ? `🔔 ${w.keyword}` : `🔎 “${w.keyword}”`}{w.max_price ? ` under $${Math.round(w.max_price)}` : ''}</span>
         <button className="muted" onClick={async () => { await del(`/watches/${w.id}`); watches.reload(); }}>Remove</button></div>)}
     </Section>
 

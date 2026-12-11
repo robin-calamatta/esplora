@@ -6,7 +6,8 @@ const STEPS = [
   ['👤', 'Who’s travelling', 'Set adults and children once. Flight and ticket prices show the total for your group, hotels are re-checked for your group, and booking links open with everyone filled in.'],
   ['📉', 'What “−38%” means', 'How much cheaper this is than usual: other dates on the same flight route, similar hotels in the same city, the average ticket for an event, or prices Esplora has seen before. Tap a deal to see what it’s compared to.'],
   ['👆', 'Tap any deal', 'Details in plain words, every date with its price, and the button that takes you to book. Save it, share it with friends, or tap “I grabbed it”.'],
-  ['🔔', 'Price alerts', 'Turn on alerts and Esplora pings your phone when something is well below its usual price. Choose how big a drop counts in Settings → When to alert me.'],
+  ['🔔', 'Price alerts', 'Turn on alerts and Esplora pings your phone when something is well below its usual price. On any deal, tap “Alert me if it drops” to watch that exact trip, hotel or event.'],
+  ['💲', 'Real prices only', 'Everything you see has a real price from the seller. Events whose seller hides prices stay out unless you switch on “Also show things without a listed price” in Filters.'],
   ['👥', 'Friends, groups, free stuff', 'People: add friends and make groups that share alerts. Feed: what friends grab and share. Free: free events and giveaways near you.'],
 ];
 

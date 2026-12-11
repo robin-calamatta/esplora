@@ -29,6 +29,8 @@ export function matchReason(deal, p, watches = [], { browse = false, anyPlace = 
 
   // Explicit watches always win (route or keyword), even outside normal categories
   for (const w of watches) {
+    if (w.kind === 'price' && (deal.price_key || `id:${deal.id}`) === w.price_key && deal.price != null && (!w.max_price || deal.price <= w.max_price))
+      return 'Cheaper than when you set the alert';
     if (w.kind === 'route' && deal.category === 'flight' && deal.origin === w.origin && (!w.destination || deal.destination === w.destination)
       && (!w.max_price || deal.price <= w.max_price) && inWindow(deal, w.date_from, w.date_to))
       return `Your watch: ${w.origin}→${w.destination || 'anywhere'}`;

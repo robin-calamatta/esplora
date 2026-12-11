@@ -171,6 +171,20 @@ r.post('/watches', (req, res) => {
     VALUES(?,?,?,?,?,?,?,?,?)`).run(req.user.id, b.kind, b.origin?.toUpperCase(), b.destination?.toUpperCase(), b.date_from, b.date_to, b.keyword, b.category, b.max_price);
   res.json(db.prepare('SELECT * FROM watches WHERE id=?').get(info.lastInsertRowid));
 });
+// One tap on a deal: "tell me if this gets cheaper" (same flight route & month, same hotel, same event)
+r.post('/watches/deal/:id', (req, res) => {
+  const d = db.prepare('SELECT * FROM deals WHERE id=?').get(req.params.id);
+  if (!d) return bad(res, 'Deal not found', 404);
+  const have = db.prepare('SELECT * FROM watches WHERE user_id=? AND kind=? AND price_key=?').get(req.user.id, 'price', d.price_key || `id:${d.id}`);
+  if (have) return res.json(have);
+  const info = db.prepare(`INSERT INTO watches(user_id,kind,keyword,category,max_price,price_key,deal_id) VALUES(?,?,?,?,?,?,?)`)
+    .run(req.user.id, 'price', d.title.slice(0, 60), d.category, d.price ? Math.round(d.price * 0.97 * 100) / 100 : null, d.price_key || `id:${d.id}`, d.id);
+  res.json(db.prepare('SELECT * FROM watches WHERE id=?').get(info.lastInsertRowid));
+});
+r.get('/watches/deal/:id', (req, res) => {
+  const d = db.prepare('SELECT price_key FROM deals WHERE id=?').get(req.params.id);
+  res.json(db.prepare('SELECT * FROM watches WHERE user_id=? AND kind=? AND price_key=?').get(req.user.id, 'price', d?.price_key || `id:${req.params.id}`) || null);
+});
 r.delete('/watches/:id', (req, res) => { db.prepare('DELETE FROM watches WHERE id=? AND user_id=?').run(req.params.id, req.user.id); res.json({ ok: true }); });
 
 // ---- notifications & push ----

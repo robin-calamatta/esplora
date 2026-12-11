@@ -30,13 +30,13 @@ function Friends() {
       <div key={u.id} className="card person"><Avatar user={u} /><div className="who"><b>{u.name}</b><span>@{u.handle}</span></div>
         {u.relation === 'none' && <button className="btn sm" onClick={() => act(() => post('/friends/request', { user_id: u.id }), 'Request sent')}>Add</button>}
         {u.relation === 'outgoing' && <span className="badge gray">Requested</span>}
-        {u.relation === 'incoming' && <button className="btn mint sm" onClick={() => act(() => post(`/friends/${u.id}/accept`), 'Friends now 🎉')}>Accept</button>}
+        {u.relation === 'incoming' && <button className="btn sm" onClick={() => act(() => post(`/friends/${u.id}/accept`), 'Friends now 🎉')}>Accept</button>}
         {u.relation === 'friend' && <span className="badge mint">Friend</span>}
       </div>))}
     {loading && !data ? <Skeleton n={3} /> : (<>
       {data.incoming.length > 0 && <><div className="section-h"><h2>Requests</h2></div>
         {data.incoming.map((u) => <div key={u.id} className="card person"><Avatar user={u} /><div className="who"><b>{u.name}</b><span>@{u.handle}</span></div>
-          <button className="btn mint sm" onClick={() => act(() => post(`/friends/${u.id}/accept`), 'Friends now 🎉')}>Accept</button>
+          <button className="btn sm" onClick={() => act(() => post(`/friends/${u.id}/accept`), 'Friends now 🎉')}>Accept</button>
           <button className="btn ghost sm" onClick={() => act(() => post(`/friends/${u.id}/decline`), 'Declined')}>✕</button></div>)}</>}
       {data.outgoing.length > 0 && <><div className="section-h"><h2>Sent</h2></div>
         {data.outgoing.map((u) => <div key={u.id} className="card person"><Avatar user={u} /><div className="who"><b>{u.name}</b><span>@{u.handle} · waiting</span></div>
@@ -62,7 +62,7 @@ function Groups() {
       {invites.length > 0 && <><div className="section-h"><h2>Invites</h2></div>
         {invites.map((g) => <div key={g.group_id || g.id} className="card person"><span style={{ fontSize: 28 }}>{g.emoji}</span>
           <div className="who"><b>{g.name}</b><span>from {g.invited_by_name} · {g.member_count} members</span></div>
-          <button className="btn mint sm" onClick={() => act(() => post(`/groups/${g.id}/accept`), `Joined ${g.name}`)}>Join</button>
+          <button className="btn sm" onClick={() => act(() => post(`/groups/${g.id}/accept`), `Joined ${g.name}`)}>Join</button>
           <button className="btn ghost sm" onClick={() => act(() => post(`/groups/${g.id}/decline`), 'Declined')}>✕</button></div>)}</>}
       <div className="section-h"><h2>Your groups</h2></div>
       {mine.length === 0 ? <Empty e="🧳">Make a group for a trip or a crew. Everyone gets the same deal alerts and can share finds together.</Empty>

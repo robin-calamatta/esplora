@@ -158,9 +158,9 @@ export function Sparkline({ points, currency }) {
   const d = points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.price).toFixed(1)}`).join(' ');
   return (<div>
     <svg className="spark" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
-      <defs><linearGradient id="g" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#ff5e3a" stopOpacity=".25" /><stop offset="1" stopColor="#ff5e3a" stopOpacity="0" /></linearGradient></defs>
+      <defs><linearGradient id="g" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#0b8de0" stopOpacity=".25" /><stop offset="1" stopColor="#0b8de0" stopOpacity="0" /></linearGradient></defs>
       <path d={`${d} L${x(points.length - 1)},${H} L${x(0)},${H} Z`} fill="url(#g)" />
-      <path d={d} fill="none" stroke="#ff5e3a" strokeWidth="2.5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+      <path d={d} fill="none" stroke="#0b8de0" strokeWidth="2.5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
     </svg>
     <div className="muted" style={{ display: 'flex', justifyContent: 'space-between' }}><span>Low {money(min, currency)}</span><span>{points.length} checks</span><span>High {money(max, currency)}</span></div>
   </div>);
@@ -181,3 +181,31 @@ export function useAsync(fn, deps) {
 
 export const Skeleton = ({ n = 4 }) => (<><div className="spinner" aria-label="Loading" />{Array.from({ length: n }, (_, i) => <div key={i} className="skel" />)}</>);
 export const LoadBar = ({ on }) => (on ? <div className="loadbar" /> : null);
+
+/** Line icons for the tab bar */
+const ICONS = {
+  deals: 'M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.4 1.4 0 0 1 0 2l-6.7 6.7a1.4 1.4 0 0 1-2 0zM8 8h.01',
+  free: 'M4 11h16v9H4zM3 7.5h18V11H3zM12 7.5V20M12 7.5S10.5 3.5 8 4s-1.5 3.5 4 3.5zM12 7.5s1.5-4 4-3.5 1.5 3.5-4 3.5z',
+  feed: 'M4 6h16M4 12h16M4 18h10',
+  people: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c.6-3.4 3.2-5.5 6.5-5.5s5.9 2.1 6.5 5.5M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.8c1.8.7 3.1 2.6 3.5 5.2',
+  inbox: 'M4 5h16v11H9l-5 4z',
+};
+export const Icon = ({ name }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICONS[name]} /></svg>);
+
+/** The app mark: a sky-blue streak with a plane at the end */
+export const Logo = ({ size = 32 }) => (
+  <svg viewBox="0 0 100 100" width={size} height={size} aria-hidden="true">
+    <defs>
+      <linearGradient id="lg-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#0f3560" /><stop offset="1" stopColor="#081a30" /></linearGradient>
+      <linearGradient id="lg-st" x1="10" y1="88" x2="72" y2="32" gradientUnits="userSpaceOnUse"><stop offset="0" stopColor="#7dd3fc" stopOpacity="0" /><stop offset=".55" stopColor="#7dd3fc" stopOpacity=".75" /><stop offset="1" stopColor="#38bdf8" /></linearGradient>
+    </defs>
+    <rect width="100" height="100" rx="24" fill="url(#lg-bg)" />
+    <circle cx="27" cy="27" r="6" fill="#ffe11a" />
+    <path d="M6 92 C 28 80, 46 64, 61 40 L 71 48 C 52 68, 32 82, 6 92 Z" fill="url(#lg-st)" />
+    <g transform="translate(70 37) rotate(-52)" fill="#fff">
+      <path d="M-15 -2.6 L11 -2.6 C16 -2.6 19 -1.2 19 0 C19 1.2 16 2.6 11 2.6 L-15 2.6 Z" />
+      <path d="M3 -2 L-5 -16 L-9.5 -16 L-4 -2 Z M3 2 L-5 16 L-9.5 16 L-4 2 Z" />
+      <path d="M-11 -2 L-16 -8.5 L-19 -8.5 L-16 -2 Z M-11 2 L-16 8.5 L-19 8.5 L-16 2 Z" />
+    </g>
+  </svg>);
